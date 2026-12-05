@@ -122,7 +122,7 @@
 
 ## 9. Integración continua
 
-- [ ] 9.1 `.github/workflows/backend-ci.yml`:
+- [x] 9.1 `.github/workflows/backend-ci.yml`:
   - Filtros de rutas `services/backend/**`, `contracts/**`, `openspec/**` y `Makefile`.
   - `permissions: contents: read`.
   - Acciones fijadas por SHA, verificado en el repositorio de cada acción.

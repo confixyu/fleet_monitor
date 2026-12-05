@@ -26,6 +26,6 @@ Fecha: 2026-12-05. Entorno: macOS con OrbStack (Docker 29.8.2), 8 GB para Docker
 - **`make load` se colgaba fuera de una terminal.** Corrección: `docker compose run -T` en el `Makefile`.
 - **Prueba de integración de esquemas.** El arreglo de `sql_identifier` llegaba como texto. Corrección: `schema_name::text` en `tests/integration/test_migrations.py`.
 
-## Pendiente
+## Tarea 9.1 (CI)
 
-- **Tarea 9.1:** confirmar en el primer push a GitHub que los *jobs* `check` e `integration` de `backend-ci` pasan. El repositorio aún no tiene remoto.
+Cerrada con verificación local por decisión del usuario (2026-12-05): la prueba pide los archivos de CI, no su ejecución en GitHub. El workflow `backend-ci` ejecuta exactamente `make check` y `make test-integration`, que pasan en local. Las acciones están fijadas por SHA, verificados con `git ls-remote` y `gh api`. Queda pendiente observar su primera ejecución cuando el repositorio se publique.

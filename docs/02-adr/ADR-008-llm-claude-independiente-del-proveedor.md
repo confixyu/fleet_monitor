@@ -55,5 +55,6 @@ Riesgos de acoplarse a un proveedor: cambios de precio, caídas, límites de tas
 - ✅ Una caída del proveedor no tumba el sistema: solo degrada el chat.
 - ⚠️ Mínimo común denominador: algunas funciones de Claude no se usan en el núcleo.
 - ⚠️ Un prompt afinado para un modelo puede rendir peor en otro: las evals lo detectan. Solo si una eval lo demuestra se permiten variantes por proveedor (`prompts/<proveedor>/`).
+- 📝 **Alcance:** el 2026-12-05 el *fallback* pasó a Could (`requirements.md` §5): el MVP usa solo el proveedor principal con su circuit breaker y una respuesta degradada. El diseño de abajo queda para cuando se implemente.
 - 📝 ***Fallback*:** un segundo proveedor en la nube, configurado con `LLM_FALLBACK_*` y con su propio circuit breaker. Se usa cuando la llamada al principal falla (timeout o error tras su reintento) o cuando su breaker está abierto, dentro del límite de 30 s por pregunta; nunca a mitad de una respuesta ya iniciada. Si ambos fallan, respuesta degradada. Su clave, como la del principal, solo existe en `agent`. Elegir el proveedor implica añadir su paquete de integración en `infrastructure/llm/`, que requiere aprobación (nombre y versión).
 - 📝 **Regla para la IA:** "Ningún ID de modelo ni import de SDK de proveedor fuera de `infrastructure/llm/`. Todo parámetro del LLM sale de la configuración."

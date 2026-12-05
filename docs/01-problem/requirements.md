@@ -51,10 +51,10 @@
 | ID | Requisito | Prior. | Verificación |
 |---|---|---|---|
 | RF-50 | Simular cientos de vehículos con k6, con 10 % de peticiones duplicadas y 5 % de errores | Must | `make load` |
-| RF-51 | Verificar tras la carga que no hubo pérdidas ni duplicados | Must | `make verify-load` |
+| RF-51 | Verificar tras la carga que no hubo pérdidas ni duplicados | Must | Consulta SQL documentada en `tools/load/README.md` |
 | RF-52 | Levantar todo el sistema con un comando | Must | `make up` |
 | RF-53 | Proveer IaC de AWS validada en CI | Must | `infra-ci` |
-| RF-54 | Inyectar fallas de infraestructura (apagar servicios) durante la carga | Should | `tools/chaos/run.sh` |
+| RF-54 | Inyectar fallas de infraestructura (apagar servicios) durante la carga | Could | Fuera del alcance actual (ver §5) |
 | RF-55 | Automatizar la compilación y el despliegue de la app móvil con GitHub Actions + Fastlane | Must | `mobile-ci`, `mobile-release` y `Fastfile` |
 
 ### Entorno de desarrollo y entrega
@@ -162,25 +162,23 @@ La demo local usa cientos de vehículos (escenario k6). La escala de diseño se 
 
 | Prioridad | Qué | Nota |
 |---|---|---|
-| Could | Prometheus y Grafana; exportar trazas OpenTelemetry; evals contra varios proveedores; agregados continuos en la UI | Solo si sobra tiempo y se pide explícitamente |
+| Could | Prometheus y Grafana; exportar trazas OpenTelemetry; evals contra varios proveedores; agregados continuos en la UI; *fallback* del LLM a un segundo proveedor (ADR-008); caos de contenedores (RF-54); `verify-load` como servicio de Compose; ejecutar la CI en GitHub | Recortado el 2026-12-05 a lo que pide la prueba. Solo si sobra tiempo y se pide explícitamente |
 | Won't | Ubicación en segundo plano en el móvil; MQTT; despliegue real en la nube; Schema Registry; editor de geocercas; multi-empresa | Documentado como evolución ([design-doc.md §17](../design-doc.md#17-evolución)) |
 
 Si hay que recortar controles de seguridad Should o Could, el orden es: M6 (SQLCipher) → B11 (token de servicio) → F3 (CSP) → B10 (revocación) → B9 (límites de tasa por dispositivo y por operador; el límite de preguntas del agente es parte de A3, que es Must y no se recorta). Los controles Must nunca se recortan.
 
 ## 6. Orden de entrega
 
-Cada fila es un change de OpenSpec (`/openspec-propose <nombre>`). Un change empieza cuando el anterior está archivado, salvo los marcados como paralelos.
+Cada fila es un change de OpenSpec (`/openspec-propose <nombre>`). Alcance recortado el 2026-12-05 a lo que pide la prueba: cada change entrega solo lo necesario, con una ronda de `/review` en la que se corrigen los hallazgos bloqueantes y mayores, y los menores quedan como deuda.
 
-| # | Change | Qué entrega | Requisitos | Controles de seguridad |
-|---|---|---|---|---|
-| 1 | `walking-skeleton` | Compose (Kafka, TimescaleDB, creación de tópicos, migración inicial con roles por servicio y políticas de compresión y retención), script de aprovisionamiento de dispositivos (`make device-token`) y k6 básico como simulador. Flujo `ingestion` → Kafka → `processor` → hypertable, verificado con k6 y una consulta SQL; workflow `backend-ci` (ruff, mypy, import-linter, pytest y `make spec-check`) | RF-01–RF-04, RF-52; RNF-03, RNF-07, RNF-09, RNF-11 | B1–B6, D1–D5, I1, I3, I4 |
-| 2 | `fleet-tracking-domain` | Estado, zonas, detenciones, alertas, datos tardíos, DLQ y *sweeper* | RF-05–RF-11 | D5 (logs del dominio) |
-| 3 | `operator-live-map` | Login de operador con cookie de sesión, SSE autenticado (`snapshot`, `vehicles.updated` y `alert.created`), dashboard con mapa y alertas, cabeceras de seguridad de nginx y CORS; workflow `dashboard-ci` (ESLint con `react/no-danger`, `tsc`, Vitest y build) | RF-20, RF-21, RF-22, RF-24; RNF-02 | B7, B8, F1, F2, F4 |
-| 4 | `operational-agent` | Consultas REST, agente con herramientas, dos circuit breakers con *fallback* de LLM, y chat | RF-23, RF-30–RF-33; RNF-06, RNF-10 | A1–A5 |
-| 5 | `load-and-chaos` | k6 con 10 % de duplicados y 5 % de errores, `verify-load` y caos de contenedores | RF-50, RF-51, RF-54; RNF-01, RNF-03, RNF-04, RNF-06 | Tokens inválidos y BOLA en el escenario de errores (B1, B2) |
-| 6 | `mobile-offline-first` (puede ir en paralelo desde el 2) | Cola SQLite, `SyncEngine` y contador de pendientes | RF-40–RF-44; RNF-05 | M1–M4 |
-| 7 | `mobile-cicd` | `mobile-ci`, `mobile-release` y Fastlane | RF-55 | M5; S2, S3 y S5 aplicados a pub y a los workflows móviles |
-| 8 | `iac-ci` | Primera ejecución de `infra-ci` y correcciones, y fijar por SHA las acciones de los workflows existentes | RF-53 | D6, S5 |
-| 9 | `hardening-and-docs` | Pasada completa de `security-reviewer` contra todos los controles Must (es una verificación final, no un cajón de pendientes), audit log y README | RF-60–RF-62; RNF-08 y RNF-09 (verificación) | Verificación de todos los Must, incluidos S1–S3 ya presentes en CI |
+| # | Change | Qué entrega | Requisitos | Controles de seguridad | Estado |
+|---|---|---|---|---|---|
+| 1 | `walking-skeleton` | Compose, migración inicial, aprovisionamiento, k6 básico, ingesta → Kafka → *processor* → hypertable y `backend-ci` | RF-01–RF-04, RF-52; RNF-03, RNF-07, RNF-09, RNF-11 | B1–B6, D1–D5, I1, I3, I4 | ✅ Archivado |
+| 2 | `fleet-tracking-domain` | Estado, zonas, detenciones, alertas, datos tardíos, DLQ, *sweeper* y outbox | RF-05–RF-11 | D2, D5 | ✅ Archivado |
+| 3 | `operator-dashboard` | Login simple de operador (operador semilla y cookie), API de lectura mínima (vehículos y alertas), SSE autenticado y dashboard con mapa y alertas en vivo | RF-20, RF-21, RF-22, RF-23 (vehículos y alertas), RF-24; RNF-02 | B7, B8, F1, F2, F4 | Pendiente |
+| 4 | `operational-agent` | Consultas REST que necesita el agente, agente LangGraph con herramientas de solo lectura (las Must), dos circuit breakers (agente → API y agente → LLM) y chat en el dashboard | RF-23 (detenidos), RF-30–RF-33; RNF-06, RNF-10 | A1–A5 | Pendiente |
+| 5 | `load-and-chaos` | k6 con cientos de vehículos, 10 % de duplicados y 5 % de errores, y la verificación SQL de pérdidas y duplicados | RF-50, RF-51; RNF-03, RNF-04 | Tokens inválidos y BOLA en el escenario de errores (B1, B2) | Pendiente |
+| 6 | `mobile-app` | App Flutter offline-first (cola SQLite, sincronización en bloque, contador de pendientes) y archivos de CI/CD (GitHub Actions + Fastlane) | RF-40–RF-44, RF-55; RNF-05 | M1–M5; S2, S3 y S5 en los workflows móviles | Pendiente |
+| 7 | `readme-and-audit` | README con ejecución e IaC, y auditoría de IA actualizada | RF-60–RF-62; RNF-08 | Revisión final de los controles Must | Pendiente |
 
-B1, B5, B6 y RNF-11 (`/health`) aplican a cada servicio nuevo: los changes 3 (`fleet-api`) y 4 (`agent`) los repiten para sus endpoints.
+B1, B5, B6 y RNF-11 (`/health`) aplican a cada servicio nuevo: los changes 3 y 4 los repiten para `fleet-api` y `agent`.
