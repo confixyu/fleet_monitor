@@ -38,6 +38,7 @@ flowchart LR
 | Docker con Compose v2 (4 CPU, 6–8 GB de RAM asignados) | Ejecutar todo el sistema |
 | `make`, `openssl` | Comandos y generación de claves |
 | `uv`, `pnpm`, Flutter | Solo para desarrollar (backend, dashboard, móvil) |
+| OpenSpec CLI 2.3 (`npm install -g @fission-ai/openspec@2.3.0`, Node ≥ 22.20) | Desarrollo guiado por specs |
 | `k6` | Opcional: también corre en contenedor |
 
 ### Levantar el sistema
@@ -78,11 +79,11 @@ make evals             # evals del agente con el modelo real
 ### App móvil
 
 ```bash
-make device-token DEVICE=<id-semilla> VEHICLE=<id-semilla>
+make device-token DEVICE=<id-semilla> VEHICLE=<id-semilla>   # se habilita con el change `walking-skeleton`; hasta entonces avisa y sale con error
 cd apps/mobile && flutter run --flavor dev --dart-define=INGESTION_URL=http://10.0.2.2:8001
 ```
 
-URL según emulador o dispositivo físico: [local-environment.md §7](docs/03-architecture/local-environment.md#7-conectar-la-app-móvil). Guion completo de la demo: [demo-runbook.md](docs/09-operations/demo-runbook.md).
+URL según emulador o dispositivo físico: [local-environment.md §7](docs/03-architecture/local-environment.md#7-conectar-la-app-móvil).
 
 ### Apagar
 
@@ -181,13 +182,15 @@ Durante la implementación con Claude Code, cada hallazgo de `/review` se regist
 
 ### Cómo se orquesta la IA (resumen)
 
-Contexto escrito (`CLAUDE.md` por componente, ADRs, glosario, documentos de diseño) → `/plan-feature` (plan aprobado antes de codificar) → implementación con prueba primero → **hooks** en cada edición (protección de archivos, formato, lint) → **subagentes revisores** con contexto limpio (`architecture-guardian`, `streaming-resilience-reviewer`, `security-reviewer`) → **CI determinista** (`import-linter`, `mypy --strict`, pruebas, contratos, `checkov`, `gitleaks`, `trivy`) → revisión humana → registro de auditoría → nueva regla. Detalle: [ai-development-workflow.md](docs/10-ai-workflow/ai-development-workflow.md).
+Contexto escrito (`CLAUDE.md` por componente, ADRs, glosario, documentos de diseño) → **change de OpenSpec** propuesto y aprobado antes de codificar (`/openspec-propose`) → implementación con prueba primero (`/openspec-apply-change`) → **hooks** en cada edición (protección de archivos, formato, lint) → verificaciones (`make check`) → **subagentes revisores** con contexto limpio (`architecture-guardian`, `streaming-resilience-reviewer`, `security-reviewer`) → revisión humana → registro de auditoría y nueva regla (`/audit-entry`) → archivo del change (`/openspec-archive-change`) y un solo commit → **CI determinista** (`import-linter`, `mypy --strict`, pruebas, contratos, `checkov`, `gitleaks`, `trivy`) en cada push. Detalle: [ai-development-workflow.md](docs/10-ai-workflow/ai-development-workflow.md).
 
 ## 5. Estructura del repositorio
 
 ```
 ├── CLAUDE.md               # reglas para Claude Code (+ uno por componente)
-├── .claude/                # subagentes revisores, comandos y hooks
+├── .claude/                # subagentes revisores, comandos, hooks y skills de OpenSpec
+├── .agents/skills/         # skills de OpenSpec (generadas por openspec init)
+├── openspec/               # desarrollo guiado por specs: config.yaml, specs/ y changes/
 ├── contracts/              # JSON Schema + AsyncAPI: fuente de verdad de los mensajes
 ├── services/backend/       # Python: ingestion, processor, fleet_api, agent (4 procesos)
 ├── apps/dashboard/         # React + TypeScript

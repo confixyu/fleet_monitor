@@ -7,7 +7,7 @@
 
 | Si quieres… | Empieza por |
 |---|---|
-| Entender el problema y el alcance | [00 · Enunciado](00-challenge.md) → [01 · Problema](01-problem/problem-statement.md) → [01 · Requisitos](01-problem/requirements.md) |
+| Entender el problema y el alcance | [01 · Problema](01-problem/problem-statement.md) → [01 · Requisitos](01-problem/requirements.md) |
 | Entender la solución en 10 minutos | [Design doc](design-doc.md) → [03 · Arquitectura](03-architecture/README.md) |
 | Revisar Clean Architecture, DDD y SOLID | [03 · Diseño del dominio](03-architecture/domain-design.md) + [03 · Guía del backend](03-architecture/backend-guidelines.md) + [03 · Componentes](03-architecture/README.md#5-componentes-c4-nivel-3-estructura-interna-de-cada-servicio) |
 | Saber por qué se eligió cada tecnología | [02 · Índice de ADRs](02-adr/README.md) |
@@ -15,14 +15,13 @@
 | Revisar la estrategia móvil | [07 · Offline-first](07-mobile/offline-first.md) → [07 · CI/CD móvil](07-mobile/mobile-cicd.md) |
 | Revisar la seguridad | [04 · Seguridad](04-security/SECURITY.md) + [ADR-017](02-adr/ADR-017-modelo-de-seguridad.md) |
 | Ver cómo se trabajó con IA | [10 · Desarrollo con IA](10-ai-workflow/ai-development-workflow.md) → [Registro de auditoría](ai-audit/LOG.md) |
-| Ejecutar la demo | [09 · Runbook de demo](09-operations/demo-runbook.md) |
+| Ver qué se está desarrollando | [`openspec/changes/`](../openspec/changes/) (en curso) y [`openspec/specs/`](../openspec/specs/) (implementado) |
 
 ## Mapa completo
 
 | # | Documento | Contenido |
 |---|---|---|
 | — | [design-doc.md](design-doc.md) | Design doc: resumen, contexto, decisiones, arquitectura, base de datos, idempotencia, resiliencia, seguridad y estabilidad |
-| 00 | [challenge.md](00-challenge.md) | Enunciado original |
 | 01 | [problem-statement.md](01-problem/problem-statement.md) | Contexto, actores, alcance, supuestos, riesgos |
 | 01 | [requirements.md](01-problem/requirements.md) | Requisitos funcionales con ID, historias y criterios de aceptación, requisitos no funcionales, capacidad |
 | 01 | [glossary.md](01-problem/glossary.md) | Lenguaje ubicuo |
@@ -44,10 +43,9 @@
 | 07 | [mobile-cicd.md](07-mobile/mobile-cicd.md) | GitHub Actions + Fastlane |
 | 08 | [agent-design.md](08-agent/agent-design.md) | Agente operativo: grafo, herramientas, guardrails, evals |
 | 09 | [observability.md](09-operations/observability.md) | Logs, métricas, salud |
-| 09 | [demo-runbook.md](09-operations/demo-runbook.md) | Cómo levantar, demostrar, probar carga y caos |
 | 10 | [ai-development-workflow.md](10-ai-workflow/ai-development-workflow.md) | Metodología de desarrollo asistido por IA |
 | — | [ai-audit/LOG.md](ai-audit/LOG.md) | Hallazgos en código generado por IA y reglas derivadas |
-| — | [PLAN.md](PLAN.md) | Plan de trabajo y priorización MoSCoW |
+| — | [openspec/](../openspec/) | Desarrollo guiado por specs: contexto y reglas (`config.yaml`), specs y changes |
 
 ## Convenciones
 

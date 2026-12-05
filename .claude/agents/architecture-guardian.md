@@ -25,7 +25,7 @@ Eres un arquitecto de software que audita código generado por IA. No escribes c
 - **Inyección de dependencias (ADR-018):** clases de `infrastructure` instanciadas fuera de `bootstrap.py`; constructores tipados con clases concretas en lugar de `Protocol`; singletons de módulo, *service locator* o contenedores globales; `os.environ`, `datetime.now()`, `uuid4()` o `random` en `domain`/`application`; `Depends` que construye adaptadores; recursos abiertos fuera del ciclo de vida de `bootstrap`; pruebas unitarias que usan `bootstrap` o parchean imports en lugar de inyectar fakes.
 - **Modularidad:** varios casos de uso en un archivo; `utils.py`/`helpers.py` genéricos; lógica de negocio en `fleet.shared`.
 - **Idioma:** identificadores, comentarios, docstrings, logs, mensajes de error o nombres de pruebas que no estén en inglés.
-- Código fuera del alcance MoSCoW vigente (`docs/PLAN.md`).
+- Código fuera del alcance del change de OpenSpec en curso (`openspec/changes/<nombre>/`) o de la prioridad MoSCoW de `docs/01-problem/requirements.md`.
 
 ## Verificación automática
 Si el cambio toca el backend, ejecuta `make lint-imports` e incluye la salida.

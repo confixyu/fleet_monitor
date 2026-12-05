@@ -19,6 +19,30 @@
 
 ---
 
+## AUD-009: Reglas de OpenSpec descartadas en silencio por YAML sin comillas
+
+- **Fecha / bloque:** 2026-12-05 / Adopción de OpenSpec
+- **Qué generó la IA:** una regla de `rules.tasks` en `openspec/config.yaml` con dos puntos seguidos de espacio sin comillas (`la casilla "- [ ] Revisión: /review …"`).
+- **Problema y escenario de falla:** YAML leyó la regla como un par clave/valor y OpenSpec descartó todas las reglas de `tasks` (menos de 300 líneas, prueba primero, pruebas de abuso). Solo lo avisaba `openspec doctor`; `make spec-check` (`openspec validate`) seguía en verde, así que el siguiente change se habría planeado sin esas reglas.
+- **Cómo se detectó:** el subagente `architecture-guardian` durante `/review`, confirmado con `openspec doctor`.
+- **Refactor aplicado:** regla reescrita sin dos puntos seguidos de espacio (`openspec/config.yaml`); `make spec-check` ejecuta también `openspec doctor` y falla si hay avisos (`Makefile`); la evidencia de revisión pasó de una casilla de `tasks.md` a `openspec/changes/<nombre>/review.md` (`.claude/commands/review.md`, `confirm-review`).
+- **Regla añadida a CLAUDE.md:** "(AUD-009) Tras configurar una herramienta, comprobar que la carga como se espera (por ejemplo, con `openspec doctor`), no solo que la sintaxis sea válida."
+- **¿Automatizada?:** sí, `make spec-check` falla si `openspec doctor` avisa.
+
+---
+
+## AUD-008: Reglas obligatorias configuradas como guía opcional de OpenSpec
+
+- **Fecha / bloque:** 2026-12-05 / Adopción de OpenSpec
+- **Qué generó la IA:** al configurar `openspec/config.yaml`, puso prohibiciones (no añadir dependencias, no editar `.env`, migraciones ni lockfiles, no dar por terminado con fallos) en `operations.*.guidance`, sin comprobar cómo usa la herramienta ese campo.
+- **Problema y escenario de falla:** las *skills* de OpenSpec tratan la `guidance` como sugerencia ("operation guidance remains advisory"). Durante `/openspec-apply-change`, la IA podría descartar una regla que choca con otra instrucción y, por ejemplo, añadir una dependencia sin aprobación. Además, el config omitía las reglas de DDD, riesgos y escenarios de abuso que pedía `/plan-feature`.
+- **Cómo se detectó:** el subagente `architecture-guardian` durante `/review`, antes del commit. Verificado en `.agents/skills/openspec-archive-change/SKILL.md:236`.
+- **Refactor aplicado:** `openspec/config.yaml`: las prohibiciones quedaron solo en `CLAUDE.md` (la guía remite a él); las verificaciones obligatorias pasaron a acciones de `lifecycle` que el agente sigue sin preguntar (`verify-change` al terminar *apply*, `confirm-review` antes de archivar, que comprueba el registro de revisión `openspec/changes/<nombre>/review.md`); el control que de verdad se ejecuta es `make check`, que incluye `make spec-check`; se completaron las reglas de `proposal`, `specs`, `design` y `tasks`. Sintaxis verificada en los tipos del paquete instalado (`dist/core/lifecycle.d.ts`).
+- **Regla añadida a CLAUDE.md:** "(AUD-008) Antes de configurar una herramienta, verificar en su documentación o en su código qué campos son obligatorios y cuáles son sugerencias. Las reglas obligatorias viven en `CLAUDE.md` o en controles que se ejecutan, nunca solo en campos de guía."
+- **¿Automatizada?:** en parte. `make spec-check` valida specs y changes y, desde AUD-009, falla si `openspec doctor` detecta configuración que OpenSpec ignora; que una regla obligatoria no quede como sugerencia se revisa a mano.
+
+---
+
 ## AUD-007: Detección de "sin señal" con la hora del evento
 
 - **Fecha / bloque:** 2026-12-05 / Diseño (flujo F3 del sweeper)
@@ -57,7 +81,7 @@
 
 ## AUD-004: Tiempo real con reenvío 1:1 de eventos al navegador
 
-- **Fecha / bloque:** 2026-12-05 / Diseño (plan inicial, sección 3.3: "el gateway consume eventos y los reparte por SSE")
+- **Fecha / bloque:** 2026-12-05 / Diseño (plan inicial, sección 3.3: "el gateway consume eventos y los reparte por SSE"; `docs/PLAN.md` se eliminó al adoptar OpenSpec y sigue en el historial de git, commit `51c446b`)
 - **Qué generó la IA:** reenviar cada `vehicle.state-changed` a cada navegador conectado, y autenticar el SSE "con JWT" sin precisar cómo.
 - **Problema y escenario de falla:** con la escala de diseño (1.000 actualizaciones/s), cada navegador recibiría 1.000 mensajes por segundo: la UI se congela y el ancho de banda crece con operadores × vehículos. Además, `EventSource` no permite cabeceras de autenticación, lo que empuja a poner el token en la URL (queda en logs, historial y proxies).
 - **Cómo se detectó:** al contrastar el diseño del ADR-006 con el cálculo de capacidad de `requirements.md §4`.

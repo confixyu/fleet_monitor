@@ -1,0 +1,90 @@
+schema: spec-driven
+
+context: |
+  Language: Spanish
+  All artifacts must be written in Spanish.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  El código (identificadores, comentarios, docstrings, logs, mensajes de error, nombres de pruebas) va en inglés.
+
+  Proyecto: Fleet Monitor, monorepo que se ejecuta solo en local con Docker Compose.
+  - services/backend: Python 3.13 + uv; un proyecto, cuatro procesos (ingestion, processor, fleet_api, agent).
+  - apps/dashboard (React + TypeScript), apps/mobile (Flutter), contracts (JSON Schema + AsyncAPI).
+  - infra: docker-compose, migraciones Alembic con SQL explícito, Terraform que solo se valida.
+
+  Reglas obligatorias: CLAUDE.md (raíz y del componente). Prevalecen sobre cualquier guía de este archivo.
+
+  Fuentes de verdad (leerlas antes de proponer):
+  - docs/01-problem/requirements.md: requisitos (RF-xx, RNF-xx), prioridad MoSCoW, fuera de alcance y orden de entrega.
+    Solo Must y Should salvo pedido explícito.
+  - docs/design-doc.md y docs/02-adr/: diseño y decisiones aceptadas. No proponer tecnologías descartadas;
+    cambiar una decisión requiere un ADR nuevo aprobado.
+  - docs/03-architecture/domain-design.md (DDD, agregado VehicleTracking, invariantes I1-I6) y
+    docs/03-architecture/backend-guidelines.md (modularidad, inyección de dependencias, SOLID).
+  - El documento de diseño del área que toca el change (índice en docs/README.md).
+  - docs/01-problem/glossary.md: términos exactos en código, tablas, tópicos y specs.
+  - contracts/: fuente de verdad de los mensajes; nunca cambiar un esquema vN, crear vN+1.
+  - docs/04-security/SECURITY.md: todo control Must que se toque lleva su caso de abuso como prueba.
+
+rules:
+  proposal:
+    - Citar los requisitos (RF-xx, RNF-xx) y los ADRs que implementa el cambio.
+    - Declarar qué queda fuera de alcance.
+    - Listar riesgos de datos, resiliencia y seguridad, y los casos borde.
+    - Nombrar los subagentes que revisarán el cambio (architecture-guardian siempre; streaming-resilience-reviewer y security-reviewer según CLAUDE.md).
+    - Toda dependencia nueva va con nombre, versión y para qué; requiere aprobación explícita.
+    - Si hay dudas que cambian el diseño, hacer como máximo 3 preguntas antes de proponer.
+  specs:
+    - Usar los términos exactos del glosario y citar el RF-xx o RNF-xx en cada requisito.
+    - Incluir un escenario de abuso por cada control Must de SECURITY.md que toque el cambio.
+    - Los requisitos verificables a mano (UI, demo) llevan un escenario manual paso a paso.
+  design:
+    - Respetar las capas de Clean Architecture y la inyección de dependencias en bootstrap.py (ADR-018); nombrar puertos y adaptadores.
+    - Las reglas de negocio viven en el agregado o en políticas, nunca en casos de uso, repositorios ni consumidores; nombrar las invariantes I1-I6 afectadas.
+    - Puertos de 3 métodos como máximo, definidos en application; repositorio por agregado; eventos de dominio traducidos a contratos con mappers en infrastructure.
+    - Un módulo nunca importa a otro; los contextos se comunican por contratos (Kafka o API).
+    - Justificar toda cifra de dimensionamiento con un cálculo escrito.
+    - Value objects en lugar de primitivos (GeoPoint, EventTime, ReceivedTime, Plate, IDs tipados), un caso de uso por intención, y complejidad y argumentos dentro de los límites de CLAUDE.md (ruff C901, PLR0913).
+  tasks:
+    - Cada tarea cambia menos de 300 líneas, empieza por la prueba y nombra la capa y los archivos que toca.
+    - Una tarea de prueba de abuso por cada control Must de SECURITY.md que toque el cambio.
+    - El último grupo verifica con make check (o el comando del componente), mostrando la salida.
+
+operations:
+  apply:
+    guidance:
+      - Aplicar las reglas obligatorias de CLAUDE.md durante toda la implementación.
+  archive:
+    guidance:
+      - Archivar solo con la aprobación del usuario.
+
+lifecycle:
+  actions:
+    verify-change:
+      title: Verificar el change
+      instructions: |
+        Ejecutar make check (o el comando de verificación de cada componente tocado), que incluye
+        openspec validate --all --strict y openspec doctor, y mostrar la salida.
+        Si algo falla, corregirlo antes de dar la implementación por terminada; nunca reportar "listo" con fallos.
+        Después, el usuario ejecuta /review como paso propio.
+    confirm-review:
+      title: Confirmar revisión antes de archivar
+      instructions: |
+        Comprobar que existe openspec/changes/<change>/review.md (lo escribe /review), que su veredicto
+        es "sin hallazgos bloqueantes ni mayores abiertos", que las verificaciones están en verde y que
+        los defectos de IA encontrados se registraron con /audit-entry. Si falta algo, no archivar y
+        explicar qué falta.
+    propose-commit:
+      title: Proponer el commit único
+      instructions: |
+        Proponer al usuario un solo commit con el código, el change archivado y las specs actualizadas,
+        con un mensaje en inglés que cite los RF-xx. Hacer el commit solo si el usuario lo aprueba.
+  triggers:
+    - on: change.apply.completed
+      action: verify-change
+      mode: auto
+    - on: change.archive.before
+      action: confirm-review
+      mode: auto
+    - on: change.archive.completed
+      action: propose-commit
+      mode: suggest

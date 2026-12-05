@@ -2,7 +2,7 @@
 
 ## Herramientas
 - `flutter analyze` con reglas estrictas, `dart format`, `flutter test`.
-- Base de datos local: `drift` (SQLite). Gestión de estado: 🟡 por decidir en el bloque 7 (una sola, simple).
+- Base de datos local: `drift` (SQLite). Gestión de estado: Riverpod (ADR-010), una sola solución.
 
 ## Estructura
 ```

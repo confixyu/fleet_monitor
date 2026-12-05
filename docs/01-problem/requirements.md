@@ -1,7 +1,8 @@
 # Requisitos
 
 > Cada requisito tiene un ID estable que se usa en historias, pruebas y commits (por ejemplo, `feat(processor): RF-07 detección de detenciones`).
-> Prioridad MoSCoW del MVP. Verificación: dónde se demuestra que se cumple.
+> **Fuente única del alcance:** prioridad MoSCoW de cada requisito, lo que queda fuera (sección 5) y el orden de entrega (sección 6). Cada change de OpenSpec cita los requisitos que implementa.
+> Verificación: dónde se demuestra que se cumple.
 
 ## 1. Requisitos funcionales
 
@@ -24,8 +25,8 @@
 | ID | Requisito | Prior. | Verificación |
 |---|---|---|---|
 | RF-20 | Iniciar sesión como operador | Must | Pruebas de API |
-| RF-21 | Mostrar en un mapa la posición y el estado de cada vehículo, actualizado en vivo por SSE | Must | E2E manual / demo |
-| RF-22 | Mostrar alertas en tiempo real | Must | Demo |
+| RF-21 | Mostrar en un mapa la posición y el estado de cada vehículo, actualizado en vivo por SSE | Must | Escenario manual en la spec del change |
+| RF-22 | Mostrar alertas en tiempo real | Must | Escenario manual en la spec del change |
 | RF-23 | Consultar vehículos, detenidos, alertas, zonas y recorrido de un vehículo por REST | Must | Pruebas de API |
 | RF-24 | Indicar el estado de la conexión en vivo (conectado, reconectando, caído) | Should | Prueba de componente |
 
@@ -34,7 +35,7 @@
 |---|---|---|---|
 | RF-30 | Responder en lenguaje natural preguntas sobre el estado actual de la flota | Must | Evals |
 | RF-31 | Responder "¿Qué vehículos llevan detenidos más de 20 minutos en zonas críticas?" con los vehículos correctos | Must | Eval dorada #1 |
-| RF-32 | Mostrar en el chat qué herramienta usó el agente | Should | Demo |
+| RF-32 | Mostrar en el chat qué herramienta usó el agente | Should | Escenario manual en la spec del change |
 | RF-33 | Degradar con un mensaje claro si el LLM o la API de flota no están disponibles | Must | Prueba de caos |
 
 ### Móvil
@@ -54,6 +55,14 @@
 | RF-52 | Levantar todo el sistema con un comando | Must | `make up` |
 | RF-53 | Proveer IaC de AWS validada en CI | Must | `infra-ci` |
 | RF-54 | Inyectar fallas de infraestructura (apagar servicios) durante la carga | Should | `tools/chaos/run.sh` |
+| RF-55 | Automatizar la compilación y el despliegue de la app móvil con GitHub Actions + Fastlane | Must | `mobile-ci`, `mobile-release` y `Fastfile` |
+
+### Entorno de desarrollo y entrega
+| ID | Requisito | Prior. | Verificación |
+|---|---|---|---|
+| RF-60 | Mantener el entorno de desarrollo con IA: `CLAUDE.md` por componente, subagentes revisores, *hooks*, `import-linter` y OpenSpec | Must | `make check`, `/review`, `openspec validate --all --strict` |
+| RF-61 | Registrar en el audit log los defectos reales del código generado por IA, cada uno con su regla derivada | Must | `docs/ai-audit/LOG.md` |
+| RF-62 | Documentar en el README cómo levantar, probar y verificar el sistema | Must | Ejecución desde una máquina limpia |
 
 ## 2. Historias de usuario clave
 
@@ -118,19 +127,19 @@ Escenario: Modo avión durante 10 minutos
 
 ## 3. Requisitos no funcionales
 
-| ID | Atributo | Requisito | Verificación |
-|---|---|---|---|
-| RNF-01 | Escala | Diseño para 5.000 vehículos (1.000 puntos/s sostenidos, picos de 10x) | Cálculo de capacidad (sección 4) + k6 |
-| RNF-02 | Latencia | p95 de punta a punta (punto recibido → visible en el dashboard) < 3 s con red | Métrica `now() - received_at` en el procesador + demo |
-| RNF-03 | Latencia de ingesta | p95 < 300 ms por lote | Umbral de k6 |
-| RNF-04 | Durabilidad | Cero pérdidas y cero duplicados bajo carga con 10 % duplicados y 5 % errores | `verify-load` |
-| RNF-05 | Tolerancia offline | Hasta 24 h sin red por dispositivo sin perder puntos | Diseño de la cola + prueba del `SyncEngine` |
-| RNF-06 | Disponibilidad parcial | Si cae el agente, el LLM o la API de flota, el resto sigue funcionando | Pruebas de caos |
-| RNF-07 | Retención | 90 días de puntos crudos; agregados de 5 min durante 1 año | Políticas de TimescaleDB |
-| RNF-08 | Seguridad | Controles Must de `SECURITY.md` implementados con su prueba de abuso | Pruebas + `security-ci` |
-| RNF-09 | Mantenibilidad | Clean Architecture verificada automáticamente; dominio sin dependencias de frameworks | `import-linter` en CI |
-| RNF-10 | Portabilidad del LLM | Cambiar de proveedor solo por configuración | Contrato de `import-linter` + evals |
-| RNF-11 | Operabilidad | Todo el sistema se levanta con un comando y cada servicio expone `/health` | `make up` |
+| ID | Atributo | Requisito | Prior. | Verificación |
+|---|---|---|---|---|
+| RNF-01 | Escala | Diseño para 5.000 vehículos (1.000 puntos/s sostenidos, picos de 10x) | Must | Cálculo de capacidad (sección 4) + k6 |
+| RNF-02 | Latencia | p95 de punta a punta (punto recibido → visible en el dashboard) < 3 s con red | Should | Métrica `now() - received_at` en el procesador + escenario manual en la spec |
+| RNF-03 | Latencia de ingesta | p95 < 300 ms por lote | Must | Umbral de k6 |
+| RNF-04 | Durabilidad | Cero pérdidas y cero duplicados bajo carga con 10 % duplicados y 5 % errores | Must | `verify-load` |
+| RNF-05 | Tolerancia offline | Hasta 24 h sin red por dispositivo sin perder puntos | Must | Diseño de la cola + prueba del `SyncEngine` |
+| RNF-06 | Disponibilidad parcial | Si cae el agente, el LLM o la API de flota, el resto sigue funcionando | Must | Pruebas de caos |
+| RNF-07 | Retención | 90 días de puntos crudos; agregados de 5 min durante 1 año | Should | Políticas de TimescaleDB |
+| RNF-08 | Seguridad | Controles Must de `SECURITY.md` implementados con su prueba de abuso | Must | Pruebas + `security-ci` |
+| RNF-09 | Mantenibilidad | Clean Architecture verificada automáticamente; dominio sin dependencias de frameworks | Must | `import-linter` en CI |
+| RNF-10 | Portabilidad del LLM | Cambiar de proveedor solo por configuración | Must | Contrato de `import-linter` + evals |
+| RNF-11 | Operabilidad | Todo el sistema se levanta con un comando y cada servicio expone `/health` | Must | `make up` |
 
 ## 4. Capacidad (cálculo de referencia)
 
@@ -148,3 +157,30 @@ Particiones de Kafka                  12 → hasta 12 instancias del procesador
 ```
 
 La demo local usa cientos de vehículos (escenario k6). La escala de diseño se sostiene con este cálculo y con el escalado horizontal descrito en [cloud.md](../03-architecture/cloud.md).
+
+## 5. Fuera de alcance
+
+| Prioridad | Qué | Nota |
+|---|---|---|
+| Could | Prometheus y Grafana; exportar trazas OpenTelemetry; evals contra varios proveedores; agregados continuos en la UI | Solo si sobra tiempo y se pide explícitamente |
+| Won't | Ubicación en segundo plano en el móvil; MQTT; despliegue real en la nube; Schema Registry; editor de geocercas; multi-empresa | Documentado como evolución ([design-doc.md §17](../design-doc.md#17-evolución)) |
+
+Si hay que recortar controles de seguridad Should o Could, el orden es: M6 (SQLCipher) → B11 (token de servicio) → F3 (CSP) → B10 (revocación) → B9 (límites de tasa por dispositivo y por operador; el límite de preguntas del agente es parte de A3, que es Must y no se recorta). Los controles Must nunca se recortan.
+
+## 6. Orden de entrega
+
+Cada fila es un change de OpenSpec (`/openspec-propose <nombre>`). Un change empieza cuando el anterior está archivado, salvo los marcados como paralelos.
+
+| # | Change | Qué entrega | Requisitos | Controles de seguridad |
+|---|---|---|---|---|
+| 1 | `walking-skeleton` | Compose (Kafka, TimescaleDB, creación de tópicos, migración inicial con roles por servicio y políticas de compresión y retención), script de aprovisionamiento de dispositivos (`make device-token`) y k6 básico como simulador. Flujo `ingestion` → Kafka → `processor` → hypertable, verificado con k6 y una consulta SQL; workflow `backend-ci` (ruff, mypy, import-linter, pytest y `make spec-check`) | RF-01–RF-04, RF-52; RNF-03, RNF-07, RNF-09, RNF-11 | B1–B6, D1–D5, I1, I3, I4 |
+| 2 | `fleet-tracking-domain` | Estado, zonas, detenciones, alertas, datos tardíos, DLQ y *sweeper* | RF-05–RF-11 | D5 (logs del dominio) |
+| 3 | `operator-live-map` | Login de operador con cookie de sesión, SSE autenticado (`snapshot`, `vehicles.updated` y `alert.created`), dashboard con mapa y alertas, cabeceras de seguridad de nginx y CORS; workflow `dashboard-ci` (ESLint con `react/no-danger`, `tsc`, Vitest y build) | RF-20, RF-21, RF-22, RF-24; RNF-02 | B7, B8, F1, F2, F4 |
+| 4 | `operational-agent` | Consultas REST, agente con herramientas, dos circuit breakers con *fallback* de LLM, y chat | RF-23, RF-30–RF-33; RNF-06, RNF-10 | A1–A5 |
+| 5 | `load-and-chaos` | k6 con 10 % de duplicados y 5 % de errores, `verify-load` y caos de contenedores | RF-50, RF-51, RF-54; RNF-01, RNF-03, RNF-04, RNF-06 | Tokens inválidos y BOLA en el escenario de errores (B1, B2) |
+| 6 | `mobile-offline-first` (puede ir en paralelo desde el 2) | Cola SQLite, `SyncEngine` y contador de pendientes | RF-40–RF-44; RNF-05 | M1–M4 |
+| 7 | `mobile-cicd` | `mobile-ci`, `mobile-release` y Fastlane | RF-55 | M5; S2, S3 y S5 aplicados a pub y a los workflows móviles |
+| 8 | `iac-ci` | Primera ejecución de `infra-ci` y correcciones, y fijar por SHA las acciones de los workflows existentes | RF-53 | D6, S5 |
+| 9 | `hardening-and-docs` | Pasada completa de `security-reviewer` contra todos los controles Must (es una verificación final, no un cajón de pendientes), audit log y README | RF-60–RF-62; RNF-08 y RNF-09 (verificación) | Verificación de todos los Must, incluidos S1–S3 ya presentes en CI |
+
+B1, B5, B6 y RNF-11 (`/health`) aplican a cada servicio nuevo: los changes 3 (`fleet-api`) y 4 (`agent`) los repiten para sus endpoints.

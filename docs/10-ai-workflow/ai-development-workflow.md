@@ -16,20 +16,32 @@
 ```mermaid
 flowchart TB
   CTX["Contexto<br/>CLAUDE.md (raíz + componente) · ADRs · glosario · docs de diseño"] --> AI["Claude Code"]
-  CMD["Comandos<br/>/plan-feature · /review · /audit-entry"] --> AI
-  AI --> HK["Hooks (en cada edición)<br/>protección de archivos · formato · lint"]
-  HK --> SUB["Subagentes revisores (contexto limpio)<br/>architecture-guardian · streaming-resilience-reviewer · security-reviewer"]
-  SUB --> CI["CI determinista<br/>lint · tipos · import-linter · pruebas · contratos · checkov · gitleaks · trivy"]
-  CI --> H["Revisión humana<br/>¿lo entiendo? ¿cumple el diseño?"]
-  H -->|"hallazgo"| LOG["docs/ai-audit/LOG.md"]
+  OS["OpenSpec<br/>config.yaml · changes/ · specs/"] --> AI
+  CMD["Comandos<br/>/openspec-propose · /openspec-apply-change · /review · /audit-entry · /openspec-archive-change"] --> AI
+  AI --> P1["1. Proponer<br/>proposal · specs · design · tasks"]
+  P1 -->|"aprobación"| P2["2. Implementar<br/>/openspec-apply-change"]
+  P2 --> HK["Hooks (en cada edición)<br/>protección de archivos · formato · lint"]
+  HK --> P3["3. Verificar<br/>verify-change: make check<br/>(incluye openspec validate y doctor)"]
+  P3 --> P4["4. Revisar<br/>/review"]
+  P4 --> SUB["Subagentes revisores (contexto limpio)<br/>architecture-guardian · streaming-resilience-reviewer · security-reviewer"]
+  SUB --> REV["openspec/changes/&lt;nombre&gt;/review.md<br/>tabla de hallazgos y veredicto"]
+  REV --> H["Revisión humana<br/>¿lo entiendo? ¿cumple el diseño?"]
+  H -->|"hallazgos abiertos"| P5["5. Corregir<br/>con aprobación"]
+  P5 --> P3
+  H -->|"sin hallazgos bloqueantes ni mayores"| P6["6. Registrar<br/>/audit-entry si aplica"]
+  P6 -->|"hallazgo"| LOG["docs/ai-audit/LOG.md"]
   LOG -->|"nueva regla"| CTX
   LOG -->|"nueva verificación"| CI
+  P6 --> P7["7. Archivar<br/>confirm-review + aprobación"]
+  P7 --> P8["8. Commit único<br/>con aprobación"]
+  P8 -->|"push"| CI["CI determinista<br/>lint · tipos · import-linter · pruebas · contratos · checkov · gitleaks · trivy"]
 ```
 
 | Capa | Archivos | Qué aporta |
 |---|---|---|
 | Contexto | [`CLAUDE.md`](../../CLAUDE.md), `services/backend/CLAUDE.md`, `apps/*/CLAUDE.md`, [ADRs](../02-adr/README.md), [glosario](../01-problem/glossary.md) | Reglas de arquitectura, datos, resiliencia, seguridad, LLM e IaC; decisiones que no se rediscuten |
-| Comandos | [`.claude/commands/`](../../.claude/commands/) | Flujo repetible: planear, revisar, registrar hallazgos |
+| Skills de OpenSpec | [`.claude/skills/`](../../.claude/skills/) (enlazadas a `.agents/skills/`) y [`openspec/config.yaml`](../../openspec/config.yaml) | Proponer, implementar y archivar cada change; reglas por artefacto y acciones del `lifecycle` que el agente sigue sin preguntar (modo `auto`); OpenSpec no ejecuta nada por sí mismo |
+| Comandos | [`.claude/commands/`](../../.claude/commands/) | Revisar (`/review`) y registrar hallazgos (`/audit-entry`) |
 | Hooks | [`.claude/hooks/`](../../.claude/hooks/), [`.claude/settings.json`](../../.claude/settings.json) | Bloquean ediciones a `.env`, claves, lockfiles y migraciones existentes; formatean y pasan el linter tras cada edición; permisos mínimos (sin `git push`, sin leer secretos) |
 | Subagentes | [`.claude/agents/`](../../.claude/agents/) | Revisión especializada con contexto limpio: no comparten el "sesgo" del agente que escribió el código |
 | Harness | Workflows de CI, `Makefile`, `import-linter`, pre-commit | Verificación determinista e independiente de la IA |
@@ -39,13 +51,14 @@ flowchart TB
 
 | Paso | Quién | Cómo |
 |---|---|---|
-| 1. Planear | IA propone, persona aprueba | `/plan-feature <bloque>`: criterios, archivos por capa, tareas < 300 líneas con su prueba, riesgos, subagentes; **sin código** |
-| 2. Implementar | IA | Una tarea a la vez; prueba primero; los hooks formatean y pasan el linter en cada edición |
-| 3. Verificar | Harness | `make check` (o el del componente) con la salida visible |
-| 4. Revisar | Subagentes + persona | `/review`: tabla consolidada de hallazgos por severidad, con el control de SECURITY.md o el ADR que se viola |
+| 1. Proponer | IA propone, persona aprueba | `/openspec-propose <nombre>`: proposal (por qué, alcance, requisitos y ADRs), design, specs con escenarios y tasks < 300 líneas con su prueba; **sin código**. `openspec validate <nombre> --strict` |
+| 2. Implementar | IA | `/openspec-apply-change`: una tarea a la vez; prueba primero; los hooks formatean y pasan el linter en cada edición |
+| 3. Verificar | Harness | Acción `verify-change` del `lifecycle`: `make check` (o el del componente), que incluye `openspec validate --all --strict` y `openspec doctor`, con la salida visible |
+| 4. Revisar | Subagentes + persona | `/review`: tabla consolidada de hallazgos por severidad, con el control de SECURITY.md o el ADR que se viola; el resultado queda en `openspec/changes/<nombre>/review.md`, que `confirm-review` exige antes de archivar |
 | 5. Corregir | IA, con aprobación | Refactor de los hallazgos bloqueantes y mayores |
 | 6. Registrar | IA redacta, persona aprueba | `/audit-entry` si el hallazgo revela un patrón de error de la IA → nueva regla en `CLAUDE.md` |
-| 7. Commit | Persona | Commit pequeño que referencia el requisito (`RF-xx`) |
+| 7. Archivar | IA, con aprobación | `/openspec-archive-change` (antes confirma que `/review` no dejó hallazgos abiertos): las specs del change pasan a `openspec/specs/` y el change se mueve a `openspec/changes/archive/` |
+| 8. Commit | Persona aprueba | **Un solo commit** con el código, el change archivado y las specs, que referencia los requisitos (`RF-xx`) |
 
 ## 4. Qué se audita (y cómo se detecta)
 

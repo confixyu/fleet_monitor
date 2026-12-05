@@ -2,13 +2,14 @@
 
 ## Qué es
 MVP con telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA (LangGraph + Claude), dashboard reactivo (React + TS, SSE) y app móvil offline-first (Flutter).
-**Plazo: 12 horas. Ejecución SOLO local con Docker Compose.** La nube existe solo como documentación (`docs/03-architecture/cloud.md`).
+**Ejecución SOLO local con Docker Compose.** La nube existe solo como documentación (`docs/03-architecture/cloud.md`).
 
 ## Lee antes de trabajar
-- `docs/PLAN.md`, sección "Plan ajustado a 12 horas": alcance vigente (MoSCoW). Lo que está en Could/Won't no se implementa sin pedirlo.
+- `openspec/config.yaml` y el change en curso (`openspec/changes/<nombre>/`): contexto, reglas y alcance de lo que se implementa. `openspec/specs/` describe el comportamiento ya implementado.
+- `docs/01-problem/requirements.md`: requisitos con su prioridad MoSCoW. Lo que está en Could/Won't no se implementa sin pedirlo.
 - `docs/02-adr/README.md`: decisiones tomadas. **No propongas tecnologías descartadas.** Para cambiar una decisión, propón un ADR nuevo y espera aprobación.
 - `docs/01-problem/glossary.md`: usa exactamente estos términos en código, tablas y tópicos.
-- `docs/README.md`: índice de la documentación. Antes de implementar un bloque, lee el documento de diseño correspondiente (procesamiento, API, offline-first, agente, resiliencia).
+- `docs/README.md`: índice de la documentación. Antes de proponer un change, lee el documento de diseño correspondiente (procesamiento, API, offline-first, agente, resiliencia).
 - `docs/04-security/SECURITY.md`: controles de seguridad. Todo control **Must** que toques necesita su prueba.
 - `docs/03-architecture/backend-guidelines.md`: modularidad, inyección de dependencias, SOLID, idioma y buenas prácticas del backend.
 
@@ -18,20 +19,22 @@ MVP con telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA (
 - `apps/dashboard`: React + TypeScript (Vite, pnpm).
 - `apps/mobile`: Flutter.
 - `tools/load`: k6 (simulador + carga + caos).
-- `infra`: `docker-compose.yml`, migraciones SQL, semillas.
+- `infra`: `docker-compose.yml`, migraciones Alembic con SQL explícito (`infra/db/migrations/`), semillas.
 - `infra/terraform`: IaC mínima de AWS, **solo se valida, no se despliega** (ADR-015).
-- `docs`: plan, ADRs, arquitectura, `ai-audit/`.
+- `openspec`: desarrollo guiado por specs (OpenSpec 2.3): `config.yaml`, `specs/` y `changes/`. Skills en `.agents/skills/` (enlazadas en `.claude/skills/`).
+- `docs`: design doc, ADRs, arquitectura, `ai-audit/`.
 
 ## Comandos
 - `make up` / `make down` / `make logs`
-- `make check` (= `lint` + `typecheck` + `lint-imports` + `test`): backend
+- `make check` (= `lint` + `typecheck` + `lint-imports` + `test` + `spec-check`): backend y specs
+- `make spec-check` (`openspec validate --all --strict` + `openspec doctor` sin avisos; requiere Node ≥ 22.20 y la CLI de OpenSpec)
 - `make dashboard-test` / `make mobile-test`
 - `make load` / `make verify-load`
 - `make iac-check` (fmt + validate + tflint + checkov)
 - `make keys` (dos pares Ed25519 en `secrets/`, dispositivos y sesiones; ignorado por git) / `make device-token DEVICE=<id> VEHICLE=<id>`
 
 ## Forma de trabajar (obligatoria)
-1. Tarea no trivial → primero un plan (modo plan) y espera aprobación. Usa `/plan-feature`.
+1. Todo cambio de comportamiento es un change de OpenSpec, siempre en este orden: `/openspec-propose <nombre>` (proposal, specs, design y tasks, **sin código**) → aprobación → `/openspec-apply-change` → verificaciones (`make check`, que incluye `openspec validate` y `openspec doctor`) → `/review` (deja `openspec/changes/<nombre>/review.md`) → correcciones aprobadas → `/audit-entry` si aplica → `/openspec-archive-change` (con aprobación) → **un solo commit** con el código, el change archivado y las specs. Los cambios de documentación o herramientas sin impacto en el comportamiento no requieren change, pero sí `/review`.
 2. Test primero. Tareas pequeñas (< 300 líneas de cambio).
 3. Al terminar, ejecuta las verificaciones del componente tocado. **No digas "listo" si algo falla.** Muestra la salida.
 4. Antes de cada commit: `/review`.
@@ -99,5 +102,7 @@ MVP con telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA (
 
 ## Lecciones aprendidas
 Cada hallazgo de `docs/ai-audit/LOG.md` se convierte en una regla aquí.
+- (AUD-009) Tras configurar una herramienta, comprobar que la carga como se espera (por ejemplo, con `openspec doctor`), no solo que la sintaxis sea válida.
+- (AUD-008) Antes de configurar una herramienta, verificar en su documentación o en su código qué campos son obligatorios y cuáles son sugerencias. Las reglas obligatorias viven en `CLAUDE.md` o en controles que se ejecutan, nunca solo en campos de guía.
 - (AUD-002) No depender de consultas dinámicas que cambian la infraestructura solas (por ejemplo, zonas de disponibilidad): fijarlas en variables.
 - (AUD-001) Toda cifra de dimensionamiento (intervalo de *chunk*, particiones, tamaños de lote) se justifica con un cálculo escrito, no "a ojo".

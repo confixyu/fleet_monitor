@@ -11,7 +11,7 @@
 | **Integración** | Adaptadores contra Kafka y TimescaleDB reales | — | Repositorio `drift` sobre SQLite real | testcontainers, `integration_test` |
 | **Sistema / carga / caos** | Todo el sistema en Compose | — | — | k6, scripts de caos |
 | **Evals del agente** | Preguntas doradas sobre datos semilla | — | — | pytest (LLM falso en CI; real a demanda) |
-| **Manual / demo** | — | Flujo completo en el navegador | Modo avión en un dispositivo | Guion de [demo-runbook.md](../09-operations/demo-runbook.md) |
+| **Manual / demo** | — | Flujo completo en el navegador | Modo avión en un dispositivo | Escenarios de las specs (`openspec/specs/`) |
 
 Regla: se usan **fakes** (implementaciones en memoria de los puertos), no mocks que verifican llamadas internas. Así una prueba describe comportamiento, no implementación.
 

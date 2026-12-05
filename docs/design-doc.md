@@ -800,7 +800,8 @@ flowchart LR
 | Pieza | Qué es | Para qué sirve |
 |---|---|---|
 | Contexto escrito | `CLAUDE.md` (general y por componente), ADRs, glosario y guías de diseño | La IA conoce las reglas y las decisiones antes de escribir una línea |
-| Comandos | `/plan-feature`, `/review`, `/audit-entry` | El mismo flujo siempre: planear, revisar y registrar |
+| Specs y changes (OpenSpec) | `openspec/`: `config.yaml` con el contexto y las reglas, `changes/` con cada funcionalidad en curso y `specs/` con lo ya implementado | Cada funcionalidad se planea por escrito (por qué, qué cambia, requisitos con escenarios y tareas) antes de escribir código |
+| Comandos | `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change`, `/review`, `/audit-entry` | El mismo flujo siempre: proponer, implementar, revisar, archivar y registrar |
 | Controles inmediatos (*hooks*) | Scripts que se ejecutan en cada edición | Impiden tocar `.env`, claves, lockfiles y migraciones existentes; formatean y revisan el estilo al instante; la IA no puede hacer `git push` ni leer secretos |
 | Revisores especializados (subagentes) | `architecture-guardian`, `streaming-resilience-reviewer`, `security-reviewer` | Revisan el cambio con una mirada limpia, sin el sesgo de quien lo escribió |
 | Verificación automática | CI, `make check`, `import-linter`, `mypy --strict`, pruebas, `checkov`, `gitleaks`, `trivy` | Comprueba el resultado sin depender de lo que la IA diga |
@@ -808,13 +809,14 @@ flowchart LR
 
 ### 15.2 Ciclo de cada funcionalidad
 
-1. **Planear:** la IA propone un plan sin código (criterios, archivos, tareas pequeñas con su prueba) y una persona lo aprueba.
-2. **Implementar:** una tarea a la vez, de menos de 300 líneas, con la prueba primero.
-3. **Verificar:** se ejecutan las verificaciones del componente y se muestra su resultado.
+1. **Proponer:** con `/openspec-propose`, la IA escribe el change sin código (por qué, qué cambia, requisitos con escenarios, diseño y tareas pequeñas con su prueba) y una persona lo aprueba.
+2. **Implementar:** con `/openspec-apply-change`, una tarea a la vez, de menos de 300 líneas, con la prueba primero.
+3. **Verificar:** se ejecutan las verificaciones del componente y `openspec validate`, y se muestra su resultado.
 4. **Revisar:** `/review` llama a los revisores y junta los hallazgos en una tabla por severidad.
 5. **Corregir:** la IA propone el arreglo y una persona lo aprueba.
 6. **Registrar:** si el error revela un patrón de la IA, se registra con `/audit-entry` y se vuelve regla.
-7. **Integrar:** una persona hace el commit, pequeño y ligado a su requisito.
+7. **Archivar:** con `/openspec-archive-change`, las specs del change pasan a formar parte de la descripción oficial del sistema.
+8. **Integrar:** una persona aprueba **un solo commit** con el código, el change archivado y las specs, ligado a sus requisitos.
 
 ### 15.3 De un error a una regla: ejemplos del registro
 
@@ -871,4 +873,4 @@ Detalle: [ai-development-workflow.md](10-ai-workflow/ai-development-workflow.md)
 | Móvil | [offline-first.md](07-mobile/offline-first.md) · [mobile-cicd.md](07-mobile/mobile-cicd.md) |
 | Agente | [agent-design.md](08-agent/agent-design.md) |
 | Desarrollo con IA | [ai-development-workflow.md](10-ai-workflow/ai-development-workflow.md) · [ai-audit/LOG.md](ai-audit/LOG.md) |
-| Operación | [observability.md](09-operations/observability.md) · [demo-runbook.md](09-operations/demo-runbook.md) |
+| Operación | [observability.md](09-operations/observability.md) |
