@@ -8,7 +8,7 @@ import asyncpg
 import psycopg
 import pytest
 
-from fleet.processor.domain.errors import HistoryUnavailable
+from fleet.processor.domain.errors import StoreUnavailable
 from fleet.processor.domain.points import TelemetryPoint
 from fleet.processor.domain.values import DeviceId, EventTime, GeoPoint, ReceivedTime, VehicleId
 from fleet.processor.infrastructure.postgres_telemetry_history import PostgresTelemetryHistory
@@ -158,5 +158,5 @@ async def test_an_unreachable_database_raises_history_unavailable(pool: asyncpg.
     history = PostgresTelemetryHistory(pool, QUERY_TIMEOUT_S)
     await pool.close()
 
-    with pytest.raises(HistoryUnavailable):
+    with pytest.raises(StoreUnavailable):
         await history.append_many([_point()])

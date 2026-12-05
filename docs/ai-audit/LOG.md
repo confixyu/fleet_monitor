@@ -19,6 +19,21 @@
 
 ---
 
+## AUD-013: Invariante protegida en un camino del agregado y olvidada en otro
+
+- **Fecha / bloque:** 2026-12-05 / change `fleet-tracking-domain`, *sweeper*
+- **Qué generó la IA:** protegió la invariante I4 (solo los puntos en vivo generan alertas) en `VehicleTracking.apply`, el camino del consumo, pero el barrido periódico evaluaba las detenciones prolongadas sin esa guarda. Las pruebas de I4 solo ejercitaban `apply`.
+- **Problema y escenario de falla:** un teléfono sincroniza al reconectar 40 minutos de una detención en zona crítica ocurrida horas antes. Los puntos son diferidos y `apply` no alerta, pero dejan `last_received_at` reciente y la detención abierta sin alerta. En el siguiente barrido (≤ 30 s), el *sweeper* encontraba al vehículo como candidato y generaba una alerta "en vivo" por una detención pasada, en contra de la spec `fleet-alerts` ("Sin alertas por datos pasados", MUST NOT).
+- **Cómo se detectó:** `architecture-guardian` durante `/review`, al recorrer los caminos que modifican el agregado.
+- **Refactor aplicado:**
+  - Un único método de dominio, `VehicleTracking.sweep(now, config, policies)`, reemplaza a `mark_offline` y a `evaluate_prolonged_stop` en el barrido.
+  - El barrido solo alerta si el último punto aplicado fue en vivo, según el mismo predicado que usa el consumo: `is_live(last_received_at, last_seen_at)` en `classification.py`. El usuario aprobó derivarlo de datos ya guardados, sin columna nueva.
+  - La prueba `test_a_deferred_sync_of_a_past_stop_in_a_critical_zone_raises_no_alert` falló con el código original y ahora pasa.
+- **Regla añadida a CLAUDE.md:** "(AUD-013) Cada invariante del agregado se prueba por todos los caminos que lo modifican (consumo y barrido), no solo por el principal; las reglas de un camino secundario usan los mismos predicados del dominio."
+- **¿Automatizada?:** sí, con la prueba del barrido con datos diferidos; la regla general se revisa a mano en `/review`.
+
+---
+
 ## AUD-012: Una corrección de resiliencia que descartaba mensajes leídos de Kafka
 
 - **Fecha / bloque:** 2026-12-05 / change `walking-skeleton`, procesador (corrección del hallazgo R6 de la revisión)

@@ -1,5 +1,6 @@
 // Fleet simulator (k6). One virtual user = one seeded vehicle, sending batches with the token
-// of its own device. Settings: VUS, INTERVAL_S, POINTS_PER_BATCH, DURATION (see README.md).
+// of its own device. Settings: VUS, INTERVAL_S, POINTS_PER_BATCH, DURATION, STOPPED_SHARE
+// (see README.md). A share of the vehicles parks inside a critical zone of zones.json.
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { Counter } from 'k6/metrics';
@@ -12,6 +13,8 @@ const VUS = parseInt(__ENV.VUS || '200', 10);
 const INTERVAL_S = parseFloat(__ENV.INTERVAL_S || '10');
 const POINTS_PER_BATCH = parseInt(__ENV.POINTS_PER_BATCH || '2', 10);
 const DURATION = __ENV.DURATION || '5m';
+const ZONES_FILE = __ENV.ZONES_FILE || '../../infra/db/seeds/zones.json';
+const STOPPED_SHARE = parseFloat(__ENV.STOPPED_SHARE || '0.1');
 
 const P95_LIMIT_MS = 300; // RNF-03
 const MAX_FAILED_RATE = 0.01;
@@ -19,6 +22,13 @@ const MAX_POINTS_PER_BATCH = 500; // contract limit
 const KMH_TO_MS = 1000 / 3600;
 const EARTH_M_PER_DEG = 111320;
 const BOGOTA_LAT_RAD = (4.65 * Math.PI) / 180;
+
+// A parked vehicle must stay under 1 km/h and move less than 10 m (stop thresholds of the domain
+// are 3 km/h and 30 m; these are well inside them). GPS jitter is +-JITTER_M per axis, so any two
+// points are at most 2 * sqrt(2) * JITTER_M = 8.5 m apart.
+const PARKED_SPEED_KMH = 0.5;
+const PARKED_JITTER_M = 3;
+const PARKED_SPREAD_M = 60; // parked vehicles of the same zone do not share one spot
 
 // Real corridors of Bogota as (lat, lon) waypoints; vehicles drive them back and forth.
 const ROUTES = [
@@ -29,6 +39,10 @@ const ROUTES = [
 ];
 
 const devices = new SharedArray('devices', () => JSON.parse(open(TOKENS_FILE)));
+// open() only works in the init context, which is where this runs.
+const criticalZones = new SharedArray('critical_zones', () =>
+  JSON.parse(open(ZONES_FILE)).filter((z) => z.zone_type === 'critical'),
+);
 
 const pointsAccepted = new Counter('points_accepted');
 const pointsRejected = new Counter('points_rejected');
@@ -49,6 +63,12 @@ export const options = {
 export function setup() {
   if (devices.length < VUS) {
     throw new Error(`VUS=${VUS} but only ${devices.length} device tokens: run make load-tokens`);
+  }
+  if (!(STOPPED_SHARE >= 0 && STOPPED_SHARE <= 1)) {
+    throw new Error('STOPPED_SHARE must be between 0 and 1');
+  }
+  if (STOPPED_SHARE > 0 && criticalZones.length === 0) {
+    throw new Error(`no critical zone in ${ZONES_FILE}`);
   }
   if (POINTS_PER_BATCH < 1 || POINTS_PER_BATCH > MAX_POINTS_PER_BATCH) {
     throw new Error(`POINTS_PER_BATCH must be between 1 and ${MAX_POINTS_PER_BATCH}`);
@@ -92,7 +112,55 @@ function positionOnRoute(route, distanceM) {
   throw new Error('unreachable');
 }
 
+// Vehicle i is parked when floor((i + 1) * share) steps up, which spreads exactly
+// round(VUS * share) parked vehicles evenly over the indexes. Returns the ordinal, or -1.
+function parkedOrdinal(vuIndex) {
+  const before = Math.floor(vuIndex * STOPPED_SHARE + 1e-9);
+  const after = Math.floor((vuIndex + 1) * STOPPED_SHARE + 1e-9);
+  return after > before ? before : -1;
+}
+
+// Anchor inside the critical zone: its bounding-box centre plus a fixed spread per vehicle.
+// The seeded zones are rectangles, so the centre is inside; the spread (60 m) keeps it inside.
+function parkedAnchor(ordinal) {
+  const ring = criticalZones[ordinal % criticalZones.length].polygon.coordinates[0];
+  const lons = ring.map((c) => c[0]);
+  const lats = ring.map((c) => c[1]);
+  const angle = ordinal * 2.399963; // golden angle: spreads vehicles around the centre
+  const radius = PARKED_SPREAD_M * Math.sqrt(((ordinal * 7) % 10) / 10);
+  return {
+    lat: (Math.min(...lats) + Math.max(...lats)) / 2 + (radius * Math.sin(angle)) / EARTH_M_PER_DEG,
+    lon: (Math.min(...lons) + Math.max(...lons)) / 2 +
+      (radius * Math.cos(angle)) / (EARTH_M_PER_DEG * Math.cos(BOGOTA_LAT_RAD)),
+  };
+}
+
+function buildParkedBatch(vuIndex, ordinal, nowMs) {
+  const anchor = parkedAnchor(ordinal);
+  const stepMs = (INTERVAL_S * 1000) / POINTS_PER_BATCH;
+  const jitter = () => (Math.random() * 2 - 1) * PARKED_JITTER_M;
+  const points = [];
+  for (let k = POINTS_PER_BATCH - 1; k >= 0; k--) {
+    const t = Math.floor(nowMs - k * stepMs);
+    points.push({
+      event_id: uuidV7(t),
+      recorded_at: new Date(t).toISOString(),
+      lat: Number((anchor.lat + jitter() / EARTH_M_PER_DEG).toFixed(6)),
+      lon: Number((anchor.lon + jitter() / (EARTH_M_PER_DEG * Math.cos(BOGOTA_LAT_RAD))).toFixed(6)),
+      accuracy_m: 5 + (vuIndex % 10),
+      speed_kmh: Number((Math.random() * PARKED_SPEED_KMH).toFixed(2)),
+      heading_deg: 0,
+      battery_pct: Math.max(5, 100 - Math.floor(t / 60000) % 95),
+    });
+  }
+  return { batch_id: uuidV7(nowMs), device_sent_at: new Date(nowMs).toISOString(), points };
+}
+
 function buildBatch(vuIndex, nowMs) {
+  const ordinal = parkedOrdinal(vuIndex);
+  if (ordinal >= 0) {
+    return buildParkedBatch(vuIndex, ordinal, nowMs);
+  }
   const route = ROUTES[vuIndex % ROUTES.length];
   const speedKmh = 25 + (vuIndex % 5) * 8;
   const startOffsetM = (vuIndex * 997) % 5000;

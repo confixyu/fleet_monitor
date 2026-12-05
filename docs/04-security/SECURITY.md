@@ -53,6 +53,8 @@ Prioridad: **M** = Must (MVP), **S** = Should, **C** = Could.
 | D4 | Kafka y PostgreSQL sin exponer a la red del anfitrión (o solo en `127.0.0.1`) | M | Revisión de `docker-compose.yml` |
 | D5 | Logs sin coordenadas ni payloads completos (solo `vehicle_id`, `event_id`) | M | Revisor |
 | D6 | TLS a PostgreSQL y Kafka en la nube | M (Terraform) | `checkov` |
+| D7 | La DLQ (`telemetry.raw.dlq.v1`) contiene el mensaje original, es decir, **datos personales (coordenadas) durante 14 días**. Todo consumidor de la DLQ la parsea con esquema estricto (nunca confía en su contenido ni en las cabeceras `error.*`) y no registra su contenido. El motivo (`error.reason`) nunca incluye el valor ni el nombre de campos que eligió el productor. Un valor demasiado grande se guarda truncado con `original.truncated` y el hash del original | M | Pruebas `test_deserializer.py` (motivo sin nombres de campos extra) y `test_kafka_dead_letter_queue.py` |
+| D8 | `processor_rw` solo actualiza lo que usa: ningún `UPDATE` en `alerts` y, en `outbox`, solo `published_at`, `failed_at` y `last_error` (migración `0003`) | M | `test_migrations.py` |
 
 ### Agente (OWASP Top 10 para LLM)
 | # | Control | P | Verificación |

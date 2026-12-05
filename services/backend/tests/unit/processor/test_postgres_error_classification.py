@@ -7,9 +7,10 @@ from typing import Any
 import asyncpg
 import pytest
 
-from fleet.processor.domain.errors import HistoryRejected, HistoryUnavailable
+from fleet.processor.domain.errors import StoreConflict, StoreRejected, StoreUnavailable
 from fleet.processor.domain.points import TelemetryPoint
 from fleet.processor.domain.values import DeviceId, EventTime, GeoPoint, ReceivedTime, VehicleId
+from fleet.processor.infrastructure.postgres_errors import translate_database_errors
 from fleet.processor.infrastructure.postgres_telemetry_history import PostgresTelemetryHistory
 
 pytestmark = pytest.mark.unit
@@ -89,16 +90,16 @@ PERSISTENT = [
 
 
 @pytest.mark.parametrize("error", RETRYABLE)
-async def test_retryable_errors_become_history_unavailable(error: BaseException) -> None:
-    with pytest.raises(HistoryUnavailable):
+async def test_retryable_errors_become_store_unavailable(error: BaseException) -> None:
+    with pytest.raises(StoreUnavailable):
         await _history(error).append_many([POINT])
 
 
 @pytest.mark.parametrize(("error", "sqlstate"), PERSISTENT)
-async def test_persistent_data_errors_become_history_rejected_with_their_sqlstate(
+async def test_persistent_data_errors_become_store_rejected_with_their_sqlstate(
     error: BaseException, sqlstate: str
 ) -> None:
-    with pytest.raises(HistoryRejected) as raised:
+    with pytest.raises(StoreRejected) as raised:
         await _history(error).append_many([POINT])
 
     assert raised.value.sqlstate == sqlstate
@@ -112,3 +113,43 @@ async def test_persistent_data_errors_become_history_rejected_with_their_sqlstat
 async def test_configuration_and_programming_errors_still_surface(error: BaseException) -> None:
     with pytest.raises(type(error)):
         await _history(error).append_many([POINT])
+
+
+def _violation(error_class: type[asyncpg.PostgresError], table: str) -> asyncpg.PostgresError:
+    return error_class.new({"C": error_class.sqlstate, "t": table, "M": "violation"})
+
+
+def _translated(error: BaseException) -> StoreRejected:
+    with pytest.raises(StoreRejected) as raised, translate_database_errors():
+        raise error
+    return raised.value
+
+
+@pytest.mark.parametrize("table", ["vehicle_state", "stops", "alerts", "outbox"])
+@pytest.mark.parametrize(
+    "error_class", [asyncpg.UniqueViolationError, asyncpg.ForeignKeyViolationError]
+)
+def test_a_unique_or_foreign_key_violation_of_the_state_is_a_conflict_worth_retrying(
+    error_class: type[asyncpg.PostgresError], table: str
+) -> None:
+    translated = _translated(_violation(error_class, table))
+
+    assert isinstance(translated, StoreConflict)
+    assert translated.sqlstate == error_class.sqlstate
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _violation(asyncpg.UniqueViolationError, "telemetry_points"),
+        _violation(asyncpg.ForeignKeyViolationError, "telemetry_points"),
+        _violation(asyncpg.NotNullViolationError, "vehicle_state"),
+        _violation(asyncpg.CheckViolationError, "alerts"),
+        _violation(asyncpg.InvalidTextRepresentationError, "stops"),
+    ],
+    ids=["history-unique", "history-fk", "state-not-null", "alerts-check", "state-class-22"],
+)
+def test_every_other_class_22_and_23_error_stays_a_plain_rejection(error: BaseException) -> None:
+    translated = _translated(error)
+
+    assert type(translated) is StoreRejected

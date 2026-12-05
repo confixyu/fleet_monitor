@@ -31,6 +31,14 @@ def _full_jitter(ceiling_s: float) -> float:
     return random.uniform(0.0, ceiling_s)  # noqa: S311 - jitter, not cryptography
 
 
+def backoff_delay(
+    policy: BackoffPolicy, failures: int, jitter: Callable[[float], float] = _full_jitter
+) -> float:
+    """Delay after the `failures`-th consecutive failure (1 for the first), with full jitter."""
+    ceiling = min(policy.max_s, policy.base_s * 2 ** min(failures - 1, _MAX_EXPONENT))
+    return jitter(ceiling)
+
+
 async def retry_with_backoff[T](
     operation: Callable[[], Awaitable[T]],
     retryable: tuple[type[BaseException], ...],
@@ -50,5 +58,4 @@ async def retry_with_backoff[T](
             attempt += 1
             if policy.max_attempts is not None and attempt >= policy.max_attempts:
                 raise RetriesExhausted(f"gave up after {attempt} attempts") from exc
-            ceiling = min(policy.max_s, policy.base_s * 2 ** min(attempt - 1, _MAX_EXPONENT))
-            await sleep(jitter(ceiling))
+            await sleep(backoff_delay(policy, attempt, jitter))

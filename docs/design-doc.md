@@ -327,9 +327,8 @@ classDiagram
     ReceivedTime last_received_at
     OpenStop? open_stop
     ZoneRef? current_zone
-    apply(point, zone, policy) list~DomainEvent~
-    mark_offline(now) list~DomainEvent~
-    evaluate_prolonged_stop(now, policy) list~DomainEvent~
+    apply(point, zones, config, policies) list~DomainEvent~
+    sweep(now, config, policies) list~DomainEvent~
   }
   class OpenStop {
     <<Entity>>

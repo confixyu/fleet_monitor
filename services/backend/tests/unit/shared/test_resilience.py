@@ -2,7 +2,12 @@
 
 import pytest
 
-from fleet.shared.resilience import BackoffPolicy, RetriesExhausted, retry_with_backoff
+from fleet.shared.resilience import (
+    BackoffPolicy,
+    RetriesExhausted,
+    backoff_delay,
+    retry_with_backoff,
+)
 
 
 class Flaky:
@@ -106,3 +111,17 @@ async def test_max_attempts_bounds_the_retries() -> None:
         )
 
     assert op.calls == 3
+
+
+@pytest.mark.unit
+def test_backoff_delay_grows_with_the_failure_count_up_to_the_maximum() -> None:
+    policy = BackoffPolicy(base_s=1.0, max_s=5.0)
+
+    delays = [backoff_delay(policy, failures, _upper_bound) for failures in range(1, 6)]
+
+    assert delays == [1.0, 2.0, 4.0, 5.0, 5.0]
+
+
+@pytest.mark.unit
+def test_backoff_delay_never_overflows_after_a_very_long_outage() -> None:
+    assert backoff_delay(BackoffPolicy(1.0, 30.0), 10**6, _upper_bound) == 30.0

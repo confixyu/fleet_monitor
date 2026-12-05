@@ -10,6 +10,7 @@ from tests.integration.conftest import TestDatabase
 from tests.integration.db_tools import upgrade
 
 from bootstrap_roles import bootstrap_roles  # isort: skip - resolved through db_tools' sys.path
+from seeds.zones import ZONES_FILE, load_zones, seed_zones  # isort: skip
 from seeds.vehicles import device_id, plate, seed_vehicles, vehicle_id  # isort: skip
 
 pytestmark = pytest.mark.integration
@@ -112,3 +113,62 @@ def test_a_wrong_password_is_refused(database: TestDatabase) -> None:
 def test_only_service_roles_can_be_bootstrapped(database: TestDatabase) -> None:
     with pytest.raises(ValueError, match="not a service role"):
         bootstrap_roles(database.conninfo(), {"postgres": "x"})
+
+
+def _zone_types(connection: psycopg.Connection) -> dict[str, int]:
+    rows = connection.execute(
+        "SELECT zone_type, count(*) FROM fleet.zones GROUP BY zone_type"
+    ).fetchall()
+    return {str(kind): int(count) for kind, count in rows}
+
+
+def test_zone_seed_has_the_expected_types_and_valid_polygons(database: TestDatabase) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    with psycopg.connect(database.conninfo()) as connection:
+        seed_zones(connection)
+        assert _zone_types(connection) == {"critical": 3, "restricted": 1, "depot": 1}
+        invalid = connection.execute(
+            "SELECT count(*) FROM fleet.zones WHERE NOT ST_IsValid(area::geometry)"
+        ).fetchone()
+        # Every zone is a valid polygon, and at least two zones of different type overlap.
+        overlapping = connection.execute(
+            "SELECT count(*) FROM fleet.zones a JOIN fleet.zones b ON a.id < b.id "
+            "AND a.zone_type <> b.zone_type AND ST_Intersects(a.area, b.area)"
+        ).fetchone()
+
+    assert invalid == (0,)
+    assert overlapping is not None
+    assert overlapping[0] >= 1
+
+
+def test_seeding_zones_twice_does_not_duplicate(database: TestDatabase) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    with psycopg.connect(database.conninfo()) as connection:
+        seed_zones(connection)
+        seed_zones(connection)
+        assert _zone_types(connection) == {"critical": 3, "restricted": 1, "depot": 1}
+
+
+def test_seeding_zones_again_restores_an_edited_zone(database: TestDatabase) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    with psycopg.connect(database.conninfo()) as connection:
+        seed_zones(connection)
+        connection.execute("UPDATE fleet.zones SET name = 'edited'")
+        connection.commit()
+        seed_zones(connection)
+        row = connection.execute("SELECT count(*) FROM fleet.zones WHERE name = 'edited'")
+        assert row.fetchone() == (0,)
+
+
+def test_zone_file_has_fixed_ids_and_closed_rings() -> None:
+    zones = load_zones(ZONES_FILE)
+
+    assert len({zone["id"] for zone in zones}) == len(zones)
+    for zone in zones:
+        uuid.UUID(zone["id"])
+        ring = zone["polygon"]["coordinates"][0]
+        assert zone["polygon"]["type"] == "Polygon"
+        assert ring[0] == ring[-1]

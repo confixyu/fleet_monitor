@@ -1,5 +1,8 @@
 """Settings are read once from the environment and returned as typed values."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from fleet.shared.config import (
@@ -77,7 +80,7 @@ def test_processor_defaults_follow_the_design() -> None:
     assert settings.kafka_topic_telemetry_raw == "telemetry.raw.v1"
     assert settings.kafka_consumer_group == "processor"
     assert (settings.consumer_max_records, settings.consumer_timeout_ms) == (500, 200)
-    assert (settings.db_pool_min_size, settings.db_pool_max_size) == (2, 4)
+    assert (settings.db_pool_min_size, settings.db_pool_max_size) == (2, 6)
     assert (settings.db_retry_base_s, settings.db_retry_max_s) == (1.0, 30.0)
     assert settings.processor_db_user == "processor_rw"
     assert settings.health_host == "127.0.0.1"
@@ -89,3 +92,110 @@ def test_processor_missing_password_file_names_the_variable() -> None:
 
     with pytest.raises(ConfigurationError, match="PROCESSOR_DB_PASSWORD_FILE"):
         load_processor_settings(env)
+
+
+@pytest.mark.unit
+def test_processor_domain_defaults_follow_stream_processing_section_9() -> None:
+    dump = load_processor_settings(PROCESSOR_REQUIRED).model_dump()
+
+    assert {
+        name: dump.get(name)
+        for name in (
+            "stop_speed_kmh",
+            "stop_radius_m",
+            "stop_min_seconds",
+            "stop_exit_speed_kmh",
+            "stop_exit_radius_m",
+            "stop_alert_minutes",
+            "offline_after_minutes",
+            "live_threshold_s",
+            "sweep_interval_s",
+            "worker_failure_threshold",
+        )
+    } == {
+        "stop_speed_kmh": 3.0,
+        "stop_radius_m": 30.0,
+        "stop_min_seconds": 60.0,
+        "stop_exit_speed_kmh": 5.0,
+        "stop_exit_radius_m": 50.0,
+        "stop_alert_minutes": 20.0,
+        "offline_after_minutes": 5.0,
+        "live_threshold_s": 120.0,
+        "sweep_interval_s": 30.0,
+        "worker_failure_threshold": 10,
+    }
+
+
+@pytest.mark.unit
+def test_processor_outbox_and_topic_defaults_follow_the_design() -> None:
+    dump = load_processor_settings(PROCESSOR_REQUIRED).model_dump()
+
+    assert {
+        name: dump.get(name)
+        for name in (
+            "outbox_relay_interval_s",
+            "outbox_batch",
+            "outbox_retention_hours",
+            "outbox_purge_batch",
+            "outbox_purge_max_rows",
+            "consumer_conflict_retries",
+            "shutdown_workers_timeout_s",
+            "shutdown_publish_timeout_s",
+            "shutdown_close_timeout_s",
+            "shutdown_deadline_s",
+            "outbox_stale_after_minutes",
+            "outbox_purge_interval_s",
+            "kafka_publish_timeout_s",
+            "kafka_topic_state_changed",
+            "kafka_topic_alerts",
+            "kafka_topic_dlq",
+        )
+    } == {
+        "outbox_relay_interval_s": 1.0,
+        "outbox_batch": 500,
+        "outbox_retention_hours": 6.0,
+        "outbox_purge_batch": 10_000,
+        "outbox_purge_max_rows": 100_000,
+        "consumer_conflict_retries": 5,
+        "shutdown_workers_timeout_s": 20.0,
+        "shutdown_publish_timeout_s": 3.0,
+        "shutdown_close_timeout_s": 5.0,
+        "shutdown_deadline_s": 45.0,
+        "outbox_stale_after_minutes": 5.0,
+        "outbox_purge_interval_s": 60.0,
+        "kafka_publish_timeout_s": 5.0,
+        "kafka_topic_state_changed": "vehicle.state-changed.v1",
+        "kafka_topic_alerts": "alerts.v1",
+        "kafka_topic_dlq": "telemetry.raw.dlq.v1",
+    }
+
+
+@pytest.mark.unit
+def test_processor_domain_settings_can_be_overridden_from_the_environment() -> None:
+    settings = load_processor_settings(
+        {**PROCESSOR_REQUIRED, "STOP_ALERT_MINUTES": "2", "OUTBOX_BATCH": "50"}
+    )
+    dump = settings.model_dump()
+
+    assert dump.get("stop_alert_minutes") == 2.0
+    assert dump.get("outbox_batch") == 50
+
+
+@pytest.mark.unit
+def test_the_worst_case_of_the_shutdown_fits_in_its_deadline_and_in_the_compose_grace_period() -> (
+    None
+):
+    """AUD-001: 20 + 3 + 4 x 5 = 43 s <= 45 s of deadline < 50 s of `stop_grace_period`."""
+    settings = load_processor_settings(PROCESSOR_REQUIRED)
+    closures = 4  # health server, consumer, producer, pool
+    worst_case_s = (
+        settings.shutdown_workers_timeout_s
+        + settings.shutdown_publish_timeout_s
+        + closures * settings.shutdown_close_timeout_s
+    )
+    compose = (Path(__file__).parents[5] / "infra" / "docker-compose.yml").read_text()
+    processor = compose[compose.index("\n  processor:") :]
+    grace_s = float(re.search(r"stop_grace_period: (\d+)s", processor).group(1))  # type: ignore[union-attr]
+
+    assert worst_case_s == 43.0
+    assert worst_case_s <= settings.shutdown_deadline_s < grace_s

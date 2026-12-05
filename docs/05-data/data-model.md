@@ -8,7 +8,7 @@
 | Esquema | Contenido | Escribe | Lee |
 |---|---|---|---|
 | `telemetry` | Histórico de puntos (hypertable) y agregados | `processor_rw` | `fleet_api`, `verify_ro` |
-| `fleet` | Vehículos, dispositivos, zonas, estado actual, detenciones, alertas | `processor_rw` | `fleet_api`, `verify_ro` |
+| `fleet` | Vehículos, dispositivos, zonas, estado actual, detenciones, alertas, outbox | `processor_rw` | `fleet_api`, `verify_ro` |
 | `auth` | Operadores | migraciones / semillas | `fleet_api` |
 | `agent` | Checkpoints y conversaciones de LangGraph | `agent_rw` | `agent_rw` |
 
@@ -97,16 +97,17 @@ CREATE INDEX zones_area_gix ON fleet.zones USING GIST (area);
 
 -- Modelo de lectura: una fila por vehículo, upsert constante
 CREATE TABLE fleet.vehicle_state (
-  vehicle_id       UUID PRIMARY KEY REFERENCES fleet.vehicles(id),
-  last_location    GEOGRAPHY(POINT, 4326) NOT NULL,
-  last_seen_at     TIMESTAMPTZ NOT NULL,   -- hora del evento del punto más reciente
-  last_received_at TIMESTAMPTZ NOT NULL,
-  speed_kmh        REAL,
-  status           TEXT NOT NULL CHECK (status IN ('moving', 'stopped', 'offline')),
-  stopped_since    TIMESTAMPTZ,
-  stop_anchor      GEOGRAPHY(POINT, 4326), -- punto de referencia de la detención en curso
-  current_zone_id  UUID REFERENCES fleet.zones(id),
-  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+  vehicle_id           UUID PRIMARY KEY REFERENCES fleet.vehicles(id),
+  last_location        GEOGRAPHY(POINT, 4326) NOT NULL,
+  last_seen_at         TIMESTAMPTZ NOT NULL,   -- hora del evento del punto más reciente
+  last_received_at     TIMESTAMPTZ NOT NULL,
+  speed_kmh            REAL,
+  status               TEXT NOT NULL CHECK (status IN ('moving', 'stopped', 'offline')),
+  stopped_since        TIMESTAMPTZ,
+  stop_anchor          GEOGRAPHY(POINT, 4326), -- punto de referencia de la detención en curso
+  stop_candidate_since TIMESTAMPTZ,            -- inicio de una detención aún no confirmada (< STOP_MIN_SECONDS)
+  current_zone_id      UUID REFERENCES fleet.zones(id),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX vehicle_state_status_idx ON fleet.vehicle_state (status, current_zone_id);
 
@@ -133,6 +134,20 @@ CREATE TABLE fleet.alerts (
   UNIQUE (alert_type, stop_id)             -- una sola alerta por detención (RF-08)
 );
 CREATE INDEX alerts_open_idx ON fleet.alerts (status, triggered_at DESC);
+
+-- Outbox transaccional: los eventos se escriben en la misma transacción que el estado y el
+-- *relay* del procesador los publica después en Kafka, al menos una vez.
+-- `event_id` es determinista: reprocesar un lote choca con la clave única y no duplica.
+CREATE TABLE fleet.outbox (
+  seq           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,  -- orden de publicación
+  event_id      UUID NOT NULL UNIQUE,
+  topic         TEXT NOT NULL,
+  partition_key UUID NOT NULL,                                    -- vehicle_id
+  payload       JSONB NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  published_at  TIMESTAMPTZ                                       -- nulo mientras está pendiente
+);
+CREATE INDEX outbox_pending_idx ON fleet.outbox (seq) WHERE published_at IS NULL;
 ```
 
 ### 2.4 `auth.operators`
@@ -157,10 +172,10 @@ Las tablas las crea el checkpointer de LangGraph para PostgreSQL al iniciar (`se
 | Rol | Permisos | `statement_timeout` |
 |---|---|---|
 | `migrator` | Dueño de los esquemas; solo lo usa `db-migrate` | — |
-| `processor_rw` | `INSERT` en `telemetry_points`; `SELECT, INSERT, UPDATE` en `vehicle_state`, `stops`, `alerts`; `SELECT` en `vehicles`, `devices`, `zones` | 30 s |
+| `processor_rw` | `INSERT` en `telemetry_points`; `SELECT, INSERT, UPDATE` en `vehicle_state`, `stops`, `alerts`; `SELECT, INSERT, UPDATE, DELETE` en `outbox`; `SELECT` en `vehicles`, `devices`, `zones` | 30 s |
 | `fleet_api` | `SELECT` en `telemetry.*` y `fleet.*`; `SELECT` en `auth.operators` | 5 s |
 | `agent_rw` | Todo sobre el esquema `agent`; nada más | 5 s |
-| `verify_ro` | `SELECT` en `telemetry` y `fleet` | 60 s |
+| `verify_ro` | `SELECT` en `telemetry` y `fleet` (incluye `zones`, `vehicle_state`, `stops`, `alerts` y `outbox`) | 60 s |
 
 Ningún servicio usa el superusuario. Se verifica con una prueba de integración: con `agent_rw`, leer `fleet.vehicle_state` debe fallar (SECURITY.md, D2).
 

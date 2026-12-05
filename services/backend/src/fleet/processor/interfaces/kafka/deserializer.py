@@ -4,6 +4,7 @@ import uuid
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic_core import ErrorDetails
 
 from fleet.processor.domain.points import TelemetryPoint
 from fleet.processor.domain.values import DeviceId, EventTime, GeoPoint, ReceivedTime, VehicleId
@@ -50,10 +51,21 @@ class _PointIn(_Strict):
     battery_pct: int | None = Field(default=None, ge=0, le=MAX_BATTERY_PCT)
 
 
+EXTRA_FIELD_MARKER = "<extra-field>"
+
+
+def _path(issue: ErrorDetails) -> str:
+    parts = [str(part) for part in issue["loc"]]
+    if issue["type"] == "extra_forbidden" and parts:
+        # The last part is a name the producer chose: it must not reach the log or the DLQ header.
+        parts[-1] = EXTRA_FIELD_MARKER
+    return ".".join(parts) or "$"
+
+
 def _reason(error: ValidationError) -> str:
     # Only the field path and the error kind: pydantic's messages quote the offending input.
     issues = [
-        f"{'.'.join(str(part) for part in issue['loc']) or '$'}:{issue['type']}"
+        f"{_path(issue)}:{issue['type']}"
         for issue in error.errors(include_input=False)[:MAX_REASON_ISSUES]
     ]
     return ("contract violation: " + ", ".join(issues))[:MAX_REASON_CHARS]

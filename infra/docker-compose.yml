@@ -76,21 +76,24 @@ services:
 
   kafka-init:
     image: apache/kafka:4.3.2
-    # 12 partitions: up to 12 processors (ADR-003). 7 days of retention: 604800000 ms.
+    # One explicit creation per topic (the broker has auto-create off). Partitions and retention
+    # follow docs/05-data/data-model.md section 4:
+    #   telemetry.raw.v1          12 partitions (up to 12 processors, ADR-003), 7 days  = 604800000 ms
+    #   vehicle.state-changed.v1  12 partitions, 3 days  = 259200000 ms
+    #   alerts.v1                  6 partitions, 30 days = 2592000000 ms
+    #   telemetry.raw.dlq.v1       3 partitions, 14 days = 1209600000 ms
+    entrypoint: ["/bin/bash", "-c"]
     command:
-      - /opt/kafka/bin/kafka-topics.sh
-      - --bootstrap-server
-      - kafka:9092
-      - --create
-      - --if-not-exists
-      - --topic
-      - telemetry.raw.v1
-      - --partitions
-      - "12"
-      - --replication-factor
-      - "1"
-      - --config
-      - retention.ms=604800000
+      - |
+        set -euo pipefail
+        create() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$1" --partitions "$$2" --replication-factor 1 --config "retention.ms=$$3"
+        }
+        create telemetry.raw.v1 12 604800000
+        create vehicle.state-changed.v1 12 259200000
+        create alerts.v1 6 2592000000
+        create telemetry.raw.dlq.v1 3 1209600000
     depends_on:
       kafka:
         condition: service_healthy
@@ -228,6 +231,33 @@ services:
       DB_NAME: ${POSTGRES_DB:-fleet}
       PROCESSOR_DB_USER: processor_rw
       PROCESSOR_DB_PASSWORD_FILE: /run/secrets/processor_rw_password
+      # Domain rules (stream-processing.md section 9). STOP_ALERT_MINUTES=2 is the demo value.
+      STOP_SPEED_KMH: ${STOP_SPEED_KMH:-3}
+      STOP_RADIUS_M: ${STOP_RADIUS_M:-30}
+      STOP_MIN_SECONDS: ${STOP_MIN_SECONDS:-60}
+      STOP_EXIT_SPEED_KMH: ${STOP_EXIT_SPEED_KMH:-5}
+      STOP_EXIT_RADIUS_M: ${STOP_EXIT_RADIUS_M:-50}
+      STOP_ALERT_MINUTES: ${STOP_ALERT_MINUTES:-20}
+      OFFLINE_AFTER_MINUTES: ${OFFLINE_AFTER_MINUTES:-5}
+      LIVE_THRESHOLD_S: ${LIVE_THRESHOLD_S:-120}
+      SWEEP_INTERVAL_S: ${SWEEP_INTERVAL_S:-30}
+      # Outbox and its relay.
+      OUTBOX_RELAY_INTERVAL_S: ${OUTBOX_RELAY_INTERVAL_S:-1}
+      OUTBOX_BATCH: ${OUTBOX_BATCH:-500}
+      OUTBOX_RETENTION_HOURS: ${OUTBOX_RETENTION_HOURS:-6}
+      OUTBOX_STALE_AFTER_MINUTES: ${OUTBOX_STALE_AFTER_MINUTES:-5}
+      OUTBOX_PURGE_INTERVAL_S: ${OUTBOX_PURGE_INTERVAL_S:-60}
+      OUTBOX_PURGE_BATCH: ${OUTBOX_PURGE_BATCH:-10000}
+      OUTBOX_PURGE_MAX_ROWS: ${OUTBOX_PURGE_MAX_ROWS:-100000}
+      CONSUMER_CONFLICT_RETRIES: ${CONSUMER_CONFLICT_RETRIES:-5}
+      SHUTDOWN_WORKERS_TIMEOUT_S: ${SHUTDOWN_WORKERS_TIMEOUT_S:-20}
+      SHUTDOWN_PUBLISH_TIMEOUT_S: ${SHUTDOWN_PUBLISH_TIMEOUT_S:-3}
+      SHUTDOWN_CLOSE_TIMEOUT_S: ${SHUTDOWN_CLOSE_TIMEOUT_S:-5}
+      SHUTDOWN_DEADLINE_S: ${SHUTDOWN_DEADLINE_S:-45}
+      KAFKA_PUBLISH_TIMEOUT_S: ${KAFKA_PUBLISH_TIMEOUT_S:-5}
+      KAFKA_TOPIC_STATE_CHANGED: ${KAFKA_TOPIC_STATE_CHANGED:-vehicle.state-changed.v1}
+      KAFKA_TOPIC_ALERTS: ${KAFKA_TOPIC_ALERTS:-alerts.v1}
+      KAFKA_TOPIC_DLQ: ${KAFKA_TOPIC_DLQ:-telemetry.raw.dlq.v1}
     secrets:
       - processor_rw_password
     depends_on:
@@ -242,7 +272,10 @@ services:
     networks: [backend]
     <<: *hardened
     mem_limit: 512m
-    stop_grace_period: 30s
+    # One shutdown deadline of 45 s from the stop signal (SHUTDOWN_DEADLINE_S): worst case 20 s for
+    # the workers to finish their batch + 3 s of last publication + 4 closures x 5 s = 43 s; the
+    # 5 s that remain are for the interpreter to exit before SIGKILL (see `config.py`).
+    stop_grace_period: 50s
     restart: unless-stopped
 
   k6:
@@ -252,6 +285,8 @@ services:
     environment:
       TARGET_URL: http://ingestion:8000
       TOKENS_FILE: /run/secrets/k6_device_tokens
+      ZONES_FILE: /seeds/zones.json
+      STOPPED_SHARE: ${STOPPED_SHARE:-0.1}
       SEED_VEHICLES: ${SEED_VEHICLES:-500}
       VUS: ${VUS:-200}
       INTERVAL_S: ${INTERVAL_S:-10}
@@ -262,6 +297,7 @@ services:
       - k6_device_tokens
     volumes:
       - ../tools/load:/scripts:ro
+      - ./db/seeds/zones.json:/seeds/zones.json:ro
       - ../tools/load/results:/results
     depends_on:
       ingestion:

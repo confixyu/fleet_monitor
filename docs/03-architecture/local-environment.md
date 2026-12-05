@@ -39,7 +39,7 @@ Puertos del anfitrión configurables con `INGESTION_PUBLISH_PORT`, `DB_PUBLISH_P
 ### Memoria y apagado ordenado
 
 - `db`: `mem_limit: 2g` con `shared_buffers=512MB` (25 %, el tope habitual), para que un *checkpoint* y los procesos de TimescaleDB no lleven al contenedor a un OOM. Se bajó `shared_buffers` en lugar de subir el límite porque la suma de límites ya ocupa la mayor parte de los 8 GB de Docker.
-- `stop_grace_period`: 60 s en `db` (el *checkpoint* de cierre debe terminar; un SIGKILL fuerza recuperación), 30 s en `kafka`, `processor` e `ingestion`. En `ingestion`: 15 s de espera de uvicorn (`--timeout-graceful-shutdown`: lectura del cuerpo 10 s + publicación 5 s) + hasta 10 s de `producer.stop()` = 25 s, dentro de los 30 s.
+- `stop_grace_period`: 60 s en `db` (el *checkpoint* de cierre debe terminar; un SIGKILL fuerza recuperación), 30 s en `kafka` e `ingestion`, 50 s en `processor` (peor caso de 43 s bajo un plazo único de 45 s desde la señal; cálculo en `config.py` y en la decisión 11 de `fleet-tracking-domain`). En `ingestion`: 15 s de espera de uvicorn (`--timeout-graceful-shutdown`: lectura del cuerpo 10 s + publicación 5 s) + hasta 10 s de `producer.stop()` = 25 s, dentro de los 30 s.
 - `ingestion` usa `--limit-concurrency 1000`: cuenta conexiones, no solo peticiones, y cada dispositivo mantiene una conexión *keep-alive* (500 vehículos semilla × 1, duplicado por el solape al reconectar).
 
 ## 2. Imagen del backend

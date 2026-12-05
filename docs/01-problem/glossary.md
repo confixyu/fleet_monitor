@@ -17,4 +17,9 @@
 | Detención prolongada en zona crítica | Detención dentro de una zona crítica que supera `STOP_ALERT_MINUTES` (20 min) | `AlertType.PROLONGED_STOP_IN_CRITICAL_ZONE` |
 | Hora del evento | Cuándo ocurrió la lectura (reloj del dispositivo) | `recorded_at` |
 | Hora de recepción | Cuándo llegó al servidor | `received_at` |
-| Dato tardío | Punto cuya hora del evento es anterior al `last_seen_at` del vehículo | (se guarda en histórico; no altera el estado ni dispara alertas en vivo) |
+| Dato tardío | Punto cuya hora del evento es **anterior o igual (≤)** al `last_seen_at` del vehículo | `PointClass.LATE` (se guarda en histórico; no altera el estado ni genera eventos) |
+| Dato diferido | Punto más nuevo que el estado, pero recibido más de `LIVE_THRESHOLD_S` (120 s) después de ocurrir | `PointClass.DEFERRED` (avanza el estado; nunca genera alertas, tampoco en el barrido) |
+| Dato en vivo | Punto más nuevo que el estado y recibido dentro de `LIVE_THRESHOLD_S` | `PointClass.LIVE` (único que puede generar alertas) |
+| Candidata a detención | Lectura lenta y fiable que fija un ancla; solo se convierte en detención al superar el tiempo mínimo dentro del radio | `StopCandidate` |
+| Barrido | Pasada periódica (`SWEEP_INTERVAL_S`, 30 s) que aplica lo que el paso del tiempo cambia sin un punto nuevo: pasar a `offline` y alertar de detenciones cuyo último dato fue en vivo | `VehicleTracking.sweep`, `SweepVehicleStates` |
+| Outbox | Tabla `fleet.outbox` donde cada evento publicable se guarda en la misma transacción que el estado; un *relay* lo publica en Kafka (al menos una vez) | `DomainEventOutbox`, `OutboxRelay` |

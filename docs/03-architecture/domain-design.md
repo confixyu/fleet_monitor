@@ -43,6 +43,13 @@ flowchart LR
 
 Encapsula el estado de seguimiento de un vehículo y es la **unidad de consistencia**: todas las reglas de un punto nuevo se aplican dentro del agregado, en una transacción por vehículo.
 
+- **Estado privado.** El estado solo cambia con `apply` y `sweep`; fuera del agregado se lee con propiedades de solo lectura. `VehicleTracking.initial` crea el agregado de un vehículo sin estado y `VehicleTracking.restore` rehidrata uno guardado: valida las invariantes (por ejemplo, `STOPPED` sin detención abierta, o candidata y detención a la vez) y lanza `InconsistentTracking`. El repositorio solo usa esos dos constructores.
+- **`apply`** devuelve `ApplyOutcome(kind, events)`: la clasificación del punto (`LATE`, `DEFERRED`, `LIVE`) y los eventos. Así el caso de uso cuenta puntos tardíos sin decidir nada.
+- **`sweep(now, config, policies)`** es el único método de dominio para lo que el paso del tiempo cambia sin un punto nuevo: pasa a `offline` si el silencio supera `config.offline_after` (por hora de recepción) y, si no, evalúa las políticas **solo si el último punto aplicado fue en vivo** (I4). El silencio bloquea las alertas solo a partir de `offline_after`: antes de eso el vehículo sigue localizable y su detención puede alertar. El reloj de las alertas es la hora del evento (I6): el barrido solo conoce la hora del servidor. Un punto en vivo acota el reloj **atrasado** del dispositivo (a menos de `live_threshold` del servidor); el **adelantado** lo acota `FUTURE_TOLERANCE` (5 min, en la ingesta), que es más ancho, pero la conversión es conservadora (el instante del servidor nunca es posterior a una hora de evento adelantada, así que la alerta nunca sale antes de tiempo). Esa conversión está documentada y vive solo en el agregado.
+- **`evaluate_alerts(now, policies)`** (privado: solo lo llaman `apply` y `sweep`) pregunta a cada política y respeta I3 por tipo (`OpenStop.raised`).
+- **`AlertPolicy`** decide **y construye su evento** (`evaluate(tracking, now) -> AlertRaised | None`, con `AlertRaised(alert_type, severity, …)` genérico). Una alerta nueva es una política nueva inyectada en `bootstrap`: no cambia `VehicleTracking` ni los casos de uso (OCP).
+- **`TrackingConfig`** reúne `rules`, `live_threshold` y `offline_after`, y comprueba que `offline_after > live_threshold`.
+
 ```mermaid
 classDiagram
   class VehicleTracking {
@@ -52,18 +59,25 @@ classDiagram
     GeoPoint last_location
     EventTime last_seen_at
     ReceivedTime last_received_at
+    StopCandidate? candidate
     OpenStop? open_stop
     ZoneRef? current_zone
-    apply(point, zone, policy) list~DomainEvent~
-    mark_offline(now) list~DomainEvent~
-    evaluate_prolonged_stop(now, policy) list~DomainEvent~
+    restore(...) VehicleTracking
+    apply(point, zones, config, policies) ApplyOutcome
+    sweep(now, config, policies) list~DomainEvent~
+    -evaluate_alerts(now, policies) list~DomainEvent~
   }
   class OpenStop {
-    <<Entity>>
+    <<Value Object>>
     StopId id
     GeoPoint anchor
     EventTime started_at
-    bool alerted
+    frozenset~AlertType~ raised
+  }
+  class ApplyOutcome {
+    <<Value Object>>
+    PointClass kind
+    list~DomainEvent~ events
   }
   class GeoPoint {
     <<Value Object>>
@@ -80,8 +94,9 @@ classDiagram
     ZoneType type
   }
   class AlertPolicy {
-    <<Policy / Specification>>
-    is_prolonged_stop_in_critical_zone(tracking, now) bool
+    <<Policy / Strategy>>
+    AlertType alert_type
+    evaluate(tracking, now) AlertRaised?
   }
   class StopDetectionRules {
     <<Value Object>>
@@ -98,10 +113,10 @@ classDiagram
 
 | # | Invariante | Cómo se protege |
 |---|---|---|
-| I1 | El estado nunca retrocede en el tiempo | `apply()` ignora puntos con `recorded_at ≤ last_seen_at` (devuelve "tardío") |
+| I1 | El estado nunca retrocede en el tiempo | `apply()` ignora puntos con `recorded_at ≤ last_seen_at` (`ApplyOutcome` con `kind = LATE`, sin eventos) |
 | I2 | Como máximo una detención abierta por vehículo | `open_stop` es único; respaldo en la base: índice único parcial |
-| I3 | Una sola alerta por detención | `OpenStop.alerted`; respaldo: `UNIQUE (alert_type, stop_id)` |
-| I4 | Solo los puntos en vivo generan alertas en vivo | `apply()` recibe la clasificación en vivo/diferido y la política la respeta |
+| I3 | Una sola alerta por tipo y detención | `OpenStop.raised` (conjunto de `AlertType`); respaldo: `UNIQUE (alert_type, stop_id)` |
+| I4 | Solo los datos en vivo generan alertas | `apply()` clasifica el punto y solo evalúa las políticas si es `LIVE`; `sweep()` solo las evalúa si el último punto aplicado fue en vivo |
 | I5 | Una detención solo existe tras superar el tiempo mínimo dentro del radio | `StopDetectionRules` con histéresis |
 | I6 | Hora del evento y hora de recepción no se confunden | Tipos distintos (`EventTime`, `ReceivedTime`): mezclarlos es un error de tipos (`mypy --strict`) |
 
@@ -111,26 +126,26 @@ La base de datos repite las invariantes críticas (I2, I3) como **defensa en pro
 
 | Evento de dominio | Cuándo | Se publica como |
 |---|---|---|
-| `VehicleMoved` | Nueva posición sin cambio de estado | `vehicle.state-changed.v1` |
-| `VehicleStatusChanged` | `moving` ↔ `stopped`, → `offline` | `vehicle.state-changed.v1` |
+| `VehicleStateChanged` | Un punto nuevo se aplica (posición, estado o zona) o el vehículo pasa a `offline`. Lleva `StateEventId` (determinista) y `is_status_change` | `vehicle.state-changed.v1` |
 | `StopStarted` / `StopEnded` | Apertura y cierre de una detención | Persistencia en `fleet.stops` (interno) |
-| `ProlongedStopInCriticalZoneDetected` | La política se cumple por primera vez para una detención | `alerts.v1` |
+| `AlertRaised` | Una política se cumple por primera vez para una detención (`alert_type`, `severity`) | `alerts.v1` |
 
-Los eventos de dominio son objetos del dominio; su traducción a los mensajes de Kafka (contratos) ocurre en `infrastructure` con un *mapper*. Si mañana cambia el contrato, el dominio no se entera.
+Los eventos que tienen contrato se guardan en el *outbox* (tabla `fleet.outbox`) en la misma transacción que el estado y un *relay* los publica en Kafka con entrega al menos una vez. Los eventos de dominio son objetos del dominio; su traducción a los mensajes de Kafka (contratos) ocurre en `infrastructure` con un *mapper*. Si mañana cambia el contrato, el dominio no se entera.
 
 ### 3.4 Puertos del contexto
 
 | Puerto (`application/ports.py`) | Implementación (`infrastructure`) | Principio |
 |---|---|---|
-| `VehicleTrackingRepository` (`get_many`, `save_many`) | asyncpg sobre `fleet.vehicle_state` + `fleet.stops` | Repositorio **por agregado**, no por tabla |
+| `VehicleTrackingRepository` (`get_many`, `save_many`, `find_sweep_candidates`) | asyncpg sobre `fleet.vehicle_state` + `fleet.stops` + `fleet.alerts` | Repositorio **por agregado**, no por tabla. `find_sweep_candidates` devuelve un superconjunto neutro y acotado (no repite ninguna regla de alerta) |
 | `TelemetryHistory` (`append_many`) | `INSERT … ON CONFLICT DO NOTHING` en la hypertable | Solo agregar (*append-only*) |
 | `ZoneLocator` (`locate_many(points)`) | Consulta PostGIS por lote | El dominio no sabe de SQL ni de PostGIS |
-| `DomainEventPublisher` (`publish_many`) | Productor Kafka + *mapper* a contratos | |
-| `Clock` (`now()`) | Reloj del sistema / reloj falso en pruebas | Tiempo controlable |
+| `DomainEventOutbox` (`add_many`) | `INSERT … ON CONFLICT (event_id) DO NOTHING` en `fleet.outbox` con *mapper* a contratos | Los eventos se guardan con el estado; publicar es cosa del *relay* |
+| `UnitOfWork` (`trackings`, `outbox`, `commit`) | Una transacción asyncpg; fábrica por transacción (excepción acotada a DI3: necesita la conexión que solo existe al abrirla) | Estado y outbox juntos o ninguno |
+| `Clock` (`now() -> ReceivedTime`) | `ServerClock` sobre el reloj del sistema / reloj falso en pruebas | Tiempo controlable, ya como hora del servidor |
 
 ### 3.5 Caso de uso `ProcessTelemetryBatch`
 
-Orquesta, no decide: carga los agregados afectados, consulta zonas, llama a `VehicleTracking.apply()` para cada punto en orden, guarda, publica los eventos y devuelve un resumen. **Toda decisión de negocio vive en el agregado o en la política.** Un caso de uso con `if` de negocio es un hallazgo de revisión.
+Orquesta, no decide: guarda el histórico, consulta las zonas del lote (antes de abrir la transacción), carga los agregados afectados, llama a `VehicleTracking.apply()` para cada punto ordenado por `recorded_at`, guarda el estado y el *outbox* en una transacción y devuelve un resumen con lo que informan los `ApplyOutcome`. `SweepVehicleStates` solo carga los candidatos, llama a `VehicleTracking.sweep()`, guarda y escribe en el *outbox*. **Toda decisión de negocio vive en el agregado o en la política.** Un caso de uso con `if` de negocio es un hallazgo de revisión.
 
 ## 4. Otros contextos (modelos más simples, a propósito)
 

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "5a1e0000-0000-5000-8000-000000000001",
+    "name": "Calle 26 critical zone",
+    "zone_type": "critical",
+    "polygon": {
+      "type": "Polygon",
+      "coordinates": [[[-74.0927, 4.6271], [-74.0887, 4.6271], [-74.0887, 4.6311], [-74.0927, 4.6311], [-74.0927, 4.6271]]]
+    }
+  },
+  {
+    "id": "5a1e0000-0000-5000-8000-000000000002",
+    "name": "Carrera 7 critical zone",
+    "zone_type": "critical",
+    "polygon": {
+      "type": "Polygon",
+      "coordinates": [[[-74.0687, 4.6295], [-74.0647, 4.6295], [-74.0647, 4.6335], [-74.0687, 4.6335], [-74.0687, 4.6295]]]
+    }
+  },
+  {
+    "id": "5a1e0000-0000-5000-8000-000000000003",
+    "name": "Avenida Boyaca critical zone",
+    "zone_type": "critical",
+    "polygon": {
+      "type": "Polygon",
+      "coordinates": [[[-74.1435, 4.5880], [-74.1395, 4.5880], [-74.1395, 4.5920], [-74.1435, 4.5920], [-74.1435, 4.5880]]]
+    }
+  },
+  {
+    "id": "5a1e0000-0000-5000-8000-000000000004",
+    "name": "Calle 26 restricted zone (overlaps the critical zone)",
+    "zone_type": "restricted",
+    "polygon": {
+      "type": "Polygon",
+      "coordinates": [[[-74.0900, 4.6290], [-74.0860, 4.6290], [-74.0860, 4.6330], [-74.0900, 4.6330], [-74.0900, 4.6290]]]
+    }
+  },
+  {
+    "id": "5a1e0000-0000-5000-8000-000000000005",
+    "name": "Caracas depot",
+    "zone_type": "depot",
+    "polygon": {
+      "type": "Polygon",
+      "coordinates": [[[-74.0815, 4.6110], [-74.0775, 4.6110], [-74.0775, 4.6150], [-74.0815, 4.6150], [-74.0815, 4.6110]]]
+    }
+  }
+]

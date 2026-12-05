@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from connection import admin_conninfo  # noqa: E402
 
+from seeds.zones import seed_zones  # noqa: E402
+
 SEED_NAMESPACE = uuid.UUID("8f0c5a52-3c1e-5d57-9a4b-6f1d2c3e4a5b")
 DEFAULT_SEED_VEHICLES = 500
 MAX_SEED_VEHICLES = 9999  # the synthetic plate has four digits
@@ -56,7 +58,8 @@ def main(environ: Mapping[str, str] | None = None) -> None:
     count = int(environ.get("SEED_VEHICLES", DEFAULT_SEED_VEHICLES))
     with psycopg.connect(admin_conninfo(environ)) as connection:
         seed_vehicles(connection, count)
-    print(f"seeded {count} vehicles with one device each")  # noqa: T201 - CLI output
+        seed_zones(connection)
+    print(f"seeded {count} vehicles with one device each and the zones")  # noqa: T201 - CLI output
 
 
 if __name__ == "__main__":

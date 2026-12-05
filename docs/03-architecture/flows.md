@@ -42,28 +42,29 @@ sequenceDiagram
   autonumber
   participant K as Kafka
   participant P as processor
-  participant DB as PostgreSQL
-  participant Z as Catálogo de zonas (memoria)
+  participant DB as PostgreSQL (PostGIS)
 
   K->>P: getmany() (lote de mensajes de una o varias particiones)
   P->>P: Deserializar y validar; inválidos → telemetry.raw.dlq.v1
   P->>DB: INSERT telemetry_points ... ON CONFLICT DO NOTHING (por lotes)
+  P->>DB: Zonas de todos los puntos del lote (una consulta: ST_Covers sobre el índice GiST)
   loop por vehículo, en orden de recorded_at
-    P->>DB: Leer vehicle_state (caché por lote)
+    P->>DB: Leer vehicle_state (FOR UPDATE; caché por lote)
     alt recorded_at ≤ last_seen_at (dato tardío o duplicado)
       P->>P: Solo histórico; no cambia el estado
     else punto nuevo
-      P->>Z: ¿En qué zona está?
       P->>P: VehicleTracking.apply(): moving / stopped (stopped_since)
       P->>P: AlertPolicy: ¿detención prolongada en zona crítica? (solo si el punto es "en vivo")
     end
   end
-  P->>DB: UPSERT vehicle_state (solo si avanza) + INSERT alerts / stops (en una transacción)
-  P->>K: Publicar vehicle.state-changed.v1 y alerts.v1
-  P->>K: Commit de offsets (solo después de persistir y publicar)
+  P->>DB: UPSERT vehicle_state (solo si avanza) + stops + alerts + INSERT outbox ON CONFLICT (event_id) DO NOTHING (una transacción)
+  P->>K: Commit de offsets (después del commit de la base de datos)
+  P-->>K: OutboxRelay: publica vehicle.state-changed.v1 y alerts.v1 (acks=all) y marca published_at
 ```
 
-**Si el proceso muere** antes del commit, Kafka reentrega el lote: los `INSERT` idempotentes y el estado monótono hacen que reprocesar no tenga efectos dobles. Detalle en [stream-processing.md](../05-data/stream-processing.md).
+Las zonas no se cargan en memoria: PostGIS las resuelve por lote, así que un cambio en `fleet.zones` surte efecto sin reiniciar el procesador. Los eventos no se publican dentro del lote: se guardan en `fleet.outbox` en la misma transacción que el estado, y el *relay* (cada `OUTBOX_RELAY_INTERVAL_S`, hasta `OUTBOX_BATCH` filas por `seq`, bajo un *advisory lock*) los envía a Kafka al menos una vez. Si Kafka cae, el consumo de telemetría sigue y el outbox actúa de buffer.
+
+**Si el proceso muere** antes del commit, Kafka reentrega el lote: los `INSERT` idempotentes, el estado monótono y el `event_id` determinista del outbox hacen que reprocesar no tenga efectos dobles. Detalle en [stream-processing.md](../05-data/stream-processing.md).
 
 ## F3. Sweeper periódico (offline y detenciones prolongadas)
 
@@ -72,21 +73,24 @@ Un vehículo detenido puede reducir su frecuencia de envío, y uno sin red no en
 ```mermaid
 sequenceDiagram
   autonumber
-  participant T as Temporizador (cada 30 s)
+  participant T as Temporizador (cada SWEEP_INTERVAL_S)
   participant P as processor (sweeper)
   participant DB as PostgreSQL
+  participant R as OutboxRelay
   participant K as Kafka
 
   T->>P: tick
-  P->>DB: Vehículos con last_received_at < now() − OFFLINE_AFTER_MINUTES y status ≠ offline
-  P->>DB: UPDATE status = offline
-  P->>K: vehicle.state-changed.v1 (offline)
-  P->>DB: Vehículos stopped en zona crítica, stopped_since ≤ now() − STOP_ALERT_MINUTES, sin alerta para esa detención, con datos recientes
-  P->>DB: INSERT alerts (único por detención)
-  P->>K: alerts.v1
+  P->>DB: BEGIN; pg_try_advisory_xact_lock (si no lo consigue, salta el ciclo)
+  P->>DB: Candidatos FOR UPDATE SKIP LOCKED: last_received_at < now() − OFFLINE_AFTER_MINUTES y status ≠ offline; stopped en zona crítica, stopped_since ≤ now() − STOP_ALERT_MINUTES, sin alerta, con datos recientes
+  P->>P: VehicleTracking.sweep() → evaluate_alerts() privado (decide el agregado)
+  P->>DB: UPDATE vehicle_state, INSERT alerts (único por detención) e INSERT outbox; COMMIT
+  P->>DB: DELETE de outbox publicado hace más de OUTBOX_RETENTION_HOURS
+  R->>DB: Leer pendientes por seq (published_at IS NULL)
+  R->>K: vehicle.state-changed.v1 (offline) y alerts.v1
+  R->>DB: UPDATE published_at
 ```
 
-Con varias instancias del procesador, el sweeper toma un *advisory lock* de PostgreSQL para que solo una lo ejecute en cada tick.
+Con varias instancias del procesador, el sweeper toma un *advisory lock* de PostgreSQL para que solo una lo ejecute en cada tick. Los eventos se escriben en el outbox en la misma transacción que el cambio de estado; los publica el *relay*, no el sweeper.
 
 ## F4. Tiempo real en el dashboard
 

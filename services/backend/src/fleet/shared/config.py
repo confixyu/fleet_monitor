@@ -60,6 +60,11 @@ class ProcessorSettings(_EnvSettings):
     kafka_sasl_mechanism: str = ""
     kafka_topic_telemetry_raw: str = "telemetry.raw.v1"
     kafka_consumer_group: str = "processor"
+    kafka_topic_state_changed: str = "vehicle.state-changed.v1"
+    kafka_topic_alerts: str = "alerts.v1"
+    kafka_topic_dlq: str = "telemetry.raw.dlq.v1"
+    # Wait for the broker to confirm a message of the outbox relay or of the dead-letter queue.
+    kafka_publish_timeout_s: float = 5.0
     consumer_max_records: int = 500
     consumer_timeout_ms: int = 200
     db_host: str
@@ -67,9 +72,17 @@ class ProcessorSettings(_EnvSettings):
     db_name: str
     processor_db_user: str = "processor_rw"
     processor_db_password_file: str
-    # One batch in flight per instance plus the health check (design decision 12).
+    # Connections held at the same time (AUD-001), one task each:
+    #   consumer: the unit of work (1) + the zone locator, which takes its own (1) = 2
+    #   sweeper:  the unit of work (1); it is counted like the consumer (2) so that a zone
+    #             lookup added to the sweep cannot starve it = 2
+    #   relay:    one connection kept for the advisory lock while it drains = 1
+    # 2 + 2 + 1 = 5; the sixth is headroom so that replacing a connection dropped by the server
+    # does not make a task wait for the 10 s acquire timeout. A smaller pool would let the
+    # consumer and the sweeper block each other: the consumer waits for the locator's connection
+    # while the sweeper holds the last one.
     db_pool_min_size: int = 2
-    db_pool_max_size: int = 4
+    db_pool_max_size: int = 6
     db_query_timeout_s: float = 10.0
     # Backoff while the database is down (design decision 6).
     db_retry_base_s: float = 1.0
@@ -95,6 +108,59 @@ class ProcessorSettings(_EnvSettings):
     startup_timeout_s: float = 60.0
     startup_retry_base_s: float = 1.0
     startup_retry_max_s: float = 5.0
+    # Stop detection (stream-processing.md section 9). `STOP_ALERT_MINUTES=2` is the demo value.
+    stop_speed_kmh: float = 3.0
+    stop_radius_m: float = 30.0
+    stop_min_seconds: float = 60.0
+    stop_exit_speed_kmh: float = 5.0
+    stop_exit_radius_m: float = 50.0
+    stop_alert_minutes: float = 20.0
+    offline_after_minutes: float = 5.0
+    live_threshold_s: float = 120.0
+    sweep_interval_s: float = 30.0
+    # Cycles failed in a row after which `/health` reports a periodic loop as failing. The sweeper
+    # waits 30 s between cycles, so 10 are about 5 minutes (a little more with the backoff):
+    # enough to ride out a database restart, short enough for a person to hear of a dead loop.
+    worker_failure_threshold: int = 10
+    # Outbox (design decisions 6 and 11). The relay drains `outbox_batch` rows per pass without
+    # waiting while there are more, and rests `outbox_relay_interval_s` when it is caught up.
+    outbox_relay_interval_s: float = 1.0
+    outbox_batch: int = 500
+    # Retention of published rows (AUD-001). A published row is only evidence: Kafka keeps the
+    # event (3 days the state changes, 30 the alerts). Worst case, one event per point at
+    # 1.000 points/s = 86,4 M rows/day x ~500 B = ~43 GB a day, which a local volume cannot hold;
+    # 6 hours bound the worst case at 21,6 M rows (~11 GB) and, with the realistic rate (a state
+    # change every ~100 points), at ~0,2 M rows (~110 MB). Enough to find out why an event is
+    # missing the same working day.
+    outbox_retention_hours: float = 6.0
+    outbox_stale_after_minutes: float = 5.0  # pending for longer than this is logged as an error
+    # Purge every minute in batches (AUD-001). The worst case generates 1.000 rows/s = 60.000 per
+    # pass. One `DELETE` of 3,6 M rows (a backlog published after one hour of Kafka outage, which
+    # ages out together) takes minutes at ~50.000 rows/s and exceeds the 10 s query timeout, so
+    # it would fail forever. A batch of 10.000 takes ~0,2 s. Up to 100.000 rows per pass (10
+    # batches, ~2 s) is 1,7x the worst-case rate: the purge catches up, and the pass never holds
+    # the relay's connection for long.
+    outbox_purge_interval_s: float = 60.0
+    outbox_purge_batch: int = 10_000
+    outbox_purge_max_rows: int = 100_000
+    # A unique or foreign key violation of the state is retried this many times before the
+    # partition is paused: a race (a new vehicle created by two consumers during a rebalance)
+    # resolves at the first retry, while a real conflict will not resolve with any.
+    consumer_conflict_retries: int = 5
+    # Shutdown (AUD-001). One deadline counted from the stop signal covers everything; Compose waits
+    # 50 s (`stop_grace_period`) before SIGKILL. Worst case, step by step, each at its own cap:
+    #   workers (the consumer finishes its batch: acquire 10 s + statement 10 s; the sweeper and
+    #   the relay finish theirs at the same time, so the longest counts) ...... 20 s
+    #   last publication of the outbox, after the consumer ended (shorter than the 5 s of a normal
+    #   one: it is the last chance and not worth losing the rest) ............... 3 s
+    #   four closures of 5 s at most (health server, consumer, producer, pool) .. 20 s
+    #   = 43 s in the pathological case; 8 s or less when everything answers.
+    # The deadline (45 s) is the safety net over that sum: a step that starts late gets only what
+    # is left. The 5 s between it and `stop_grace_period` are for the interpreter to exit.
+    shutdown_workers_timeout_s: float = 20.0
+    shutdown_publish_timeout_s: float = 3.0
+    shutdown_close_timeout_s: float = 5.0
+    shutdown_deadline_s: float = 45.0
     health_host: str = "127.0.0.1"
     health_port: int = 8000
     log_level: str = "INFO"

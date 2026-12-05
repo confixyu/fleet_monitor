@@ -64,6 +64,27 @@ def test_message_with_an_extra_field_is_rejected() -> None:
     assert "extra_forbidden" in error.value.reason
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_the_name_of_an_extra_field_is_replaced_by_a_fixed_marker_in_the_reason(
+    nested: bool,
+) -> None:
+    """m22: the producer controls the names; they must not reach the log or the DLQ header."""
+    canary = "LEAK-CANARY-FIELD"
+    message = (
+        {**EXAMPLE, "position": {**EXAMPLE["position"], canary: 1}}
+        if nested
+        else {**EXAMPLE, canary: 1}
+    )
+
+    with pytest.raises(ContractViolation) as error:
+        deserialize_point(_encode(message))
+
+    assert canary not in error.value.reason
+    assert "<extra-field>:extra_forbidden" in error.value.reason
+    if nested:
+        assert "position.<extra-field>:extra_forbidden" in error.value.reason
+
+
 @pytest.mark.parametrize(
     "broken",
     [
