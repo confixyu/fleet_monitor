@@ -102,6 +102,9 @@ MVP con telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA (
 
 ## Lecciones aprendidas
 Cada hallazgo de `docs/ai-audit/LOG.md` se convierte en una regla aquí.
+- (AUD-012) Toda lectura de Kafka cuyo resultado no se procese debe hacerse con las particiones pausadas o devolver la posición con `seek`; cualquier cambio en el bucle del consumidor lleva una prueba de rebalanceo.
+- (AUD-011) Una tarea solo se marca `[x]` si su prueba se vio fallar antes de implementar; si se escribió después, se demuestra revirtiendo temporalmente la línea clave, y el informe lo declara.
+- (AUD-010) Un comentario que afirma una propiedad de seguridad o de orden (por ejemplo, "se autentica antes de leer") debe estar respaldado por una prueba que falle si la propiedad se rompe; si no hay prueba, no se escribe el comentario.
 - (AUD-009) Tras configurar una herramienta, comprobar que la carga como se espera (por ejemplo, con `openspec doctor`), no solo que la sintaxis sea válida.
 - (AUD-008) Antes de configurar una herramienta, verificar en su documentación o en su código qué campos son obligatorios y cuáles son sugerencias. Las reglas obligatorias viven en `CLAUDE.md` o en controles que se ejecutan, nunca solo en campos de guía.
 - (AUD-002) No depender de consultas dinámicas que cambian la infraestructura solas (por ejemplo, zonas de disponibilidad): fijarlas en variables.

@@ -1,10 +1,18 @@
 # Punto de entrada único. Claude Code y los humanos usan los mismos comandos.
-COMPOSE = docker compose -f infra/docker-compose.yml
+# `.env` lives at the repository root; Compose would look for it next to the compose file.
+COMPOSE = docker compose $(if $(wildcard .env),--env-file .env) -f infra/docker-compose.yml
+# Adds the unauthenticated Kafka listener on 127.0.0.1 (debug only; see docker-compose.debug.yml)
+COMPOSE_DEBUG = $(COMPOSE) -f infra/docker-compose.debug.yml
 BACKEND = services/backend
+DB_SECRETS = db_admin_password processor_rw_password verify_ro_password
 
-.PHONY: keys device-token evals clean iac-check spec-check up down logs ps lint typecheck lint-imports test test-integration check dashboard-test mobile-test load verify-load
+.PHONY: up-debug keys db-secrets device-token load-tokens evals clean iac-check spec-check up down logs ps lint typecheck lint-imports test test-integration check dashboard-test mobile-test load verify-load
 
-up: ; $(COMPOSE) up -d --build
+up: db-secrets ; $(COMPOSE) up -d --build --wait
+# Like `up`, plus a Kafka listener for host tools on 127.0.0.1:$KAFKA_PUBLISH_PORT (29092 by default).
+# RISK: it has no authentication, so any local process can publish to telemetry.raw.v1 with any
+# vehicle_id, skipping the device token. Run `make up` again to close it.
+up-debug: db-secrets ; $(COMPOSE_DEBUG) up -d --build --wait
 down: ; $(COMPOSE) down
 logs: ; $(COMPOSE) logs -f
 ps: ; $(COMPOSE) ps
@@ -23,8 +31,24 @@ mobile-test: ; cd apps/mobile && dart format --set-exit-if-changed . && flutter 
 
 # Seguridad (ADR-017): par de claves Ed25519 para firmar tokens. La privada nunca sale de secrets/.
 keys: ; mkdir -p secrets && chmod 700 secrets && for k in device session; do openssl genpkey -algorithm ed25519 -out secrets/$${k}_signing_private.pem && openssl pkey -in secrets/$${k}_signing_private.pem -pubout -out secrets/$${k}_signing_public.pem && chmod 600 secrets/$${k}_signing_private.pem; done
-# Aprovisionamiento de dispositivos (ADR-017): lo implementa el change walking-skeleton; la clave privada de dispositivos solo existe en ese script
-device-token: ; @echo "Pendiente: lo implementa el change walking-skeleton (ADR-017)" && exit 1
+# Contraseñas de la base de datos: un archivo por secreto, generado una sola vez (no se pisa uno existente).
+# Los archivos son legibles (644) y no más restrictivos (600/640) porque cada uno lo leen contenedores con UIDs
+# distintos al del anfitrión: db_admin_password lo leen `db` (usuario postgres, UID 1000) y `db-migrate`
+# (UID 10001); Compose monta los secretos como bind mounts sin cambiar propietario ni modo (uid/gid/mode
+# solo existen en Swarm). secrets/ (700) es la barrera: nadie más en el anfitrión llega al archivo.
+db-secrets:
+	@mkdir -p secrets && chmod 700 secrets
+	@for f in $(DB_SECRETS); do \
+		if [ ! -f secrets/$$f ]; then openssl rand -hex 24 > secrets/$$f && chmod 644 secrets/$$f && echo "creado secrets/$$f"; fi; \
+	done
+
+# Aprovisionamiento de dispositivos (ADR-017): la clave privada de dispositivos solo la lee este script, en el anfitrión
+# Requiere el sistema levantado (consulta la base de datos con el rol verify_ro en 127.0.0.1:$DB_PORT, 5432 por defecto)
+device-token:
+	@test -n "$(DEVICE)" && test -n "$(VEHICLE)" || { echo "uso: make device-token DEVICE=<device_id> VEHICLE=<vehicle_id>" >&2; exit 2; }
+	@cd $(BACKEND) && uv run python scripts/provision_devices.py device --device "$(DEVICE)" --vehicle "$(VEHICLE)"
+# Un token por dispositivo semilla en secrets/k6-device-tokens.json (ignorado por git), válidos 1 día
+load-tokens: ; cd $(BACKEND) && uv run python scripts/provision_devices.py bulk
 
 # OpenSpec: valida specs y changes en modo estricto
 # openspec doctor sale con código 0 aunque avise (p. ej. reglas ignoradas por YAML mal formado) y escribe
@@ -39,6 +63,10 @@ spec-check:
 # IaC: valida sin desplegar (ADR-015)
 iac-check: ; cd infra/terraform && terraform fmt -check -recursive && terraform init -backend=false -input=false && terraform validate && tflint --init && tflint && checkov -d . --framework terraform --compact --quiet --skip-download
 
-# Carga y caos (ADR-016): se completan con el change que implemente tools/load
-load: ; $(COMPOSE) --profile load run --rm k6
-verify-load: ; $(COMPOSE) --profile load run --rm verify-load
+# Carga y caos (ADR-016). `load` necesita `make up` y `make load-tokens`; el contenedor de k6 escribe en tools/load/results
+load:
+	mkdir -p tools/load/results && chmod a+w tools/load/results
+	$(COMPOSE) --profile load run --rm -T k6
+# El servicio verify-load no existe todavía: lo crea el change load-and-chaos. Falla a propósito.
+verify-load:
+	@echo "pendiente: change load-and-chaos (el servicio verify-load aún no existe)" >&2; exit 1

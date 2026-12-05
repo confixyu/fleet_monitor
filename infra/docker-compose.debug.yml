@@ -1,0 +1,20 @@
+# Debug override: opens the Kafka listener for host tools on 127.0.0.1 and nothing else.
+# Loaded only by `make up-debug` (docker compose -f docker-compose.yml -f docker-compose.debug.yml).
+#
+# RISK: this listener has no authentication. Anything on the host that can reach
+# 127.0.0.1:${KAFKA_PUBLISH_PORT} can publish to telemetry.raw.v1 with any vehicle_id and skip
+# the device token that ingestion demands (controls B1 and B2). Never use it with real data and
+# go back to `make up` when done. See docs/03-architecture/local-environment.md.
+#
+# Why an override file and not a `profiles: [debug]` service: a profile only turns whole services
+# on or off. The listener is configuration of the `kafka` service itself, so the way to make it
+# optional is a second file that merges extra environment, ports and networks into that service.
+services:
+  kafka:
+    environment:
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,DEBUG://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,DEBUG://127.0.0.1:${KAFKA_PUBLISH_PORT:-29092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,DEBUG:PLAINTEXT
+    ports:
+      - "127.0.0.1:${KAFKA_PUBLISH_PORT:-29092}:29092"
+    networks: [debug]

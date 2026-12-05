@@ -6,7 +6,7 @@
 
 | Servicio | Imagen | Puerto publicado | Depende de (healthy) | Secretos / config que recibe |
 |---|---|---|---|---|
-| `kafka` | `apache/kafka` (versión fijada), modo KRaft, 1 nodo | `127.0.0.1:29092` (solo depuración) | — | — |
+| `kafka` | `apache/kafka` (versión fijada), modo KRaft, 1 nodo | — por defecto; `127.0.0.1:29092` solo con `make up-debug` ⚠️ | — | — |
 | `kafka-init` | `apache/kafka` (misma) | — | `kafka` | Crea los tópicos con particiones y retención ([data-model.md](../05-data/data-model.md#4-tópicos-de-kafka)) y termina |
 | `kafka-ui` | UI web de Kafka (versión fijada) | `127.0.0.1:8081` | `kafka` | — (perfil `debug`) |
 | `db` | TimescaleDB con PostGIS (versión fijada) | `127.0.0.1:5432` | — | `POSTGRES_*` (superusuario solo para migrar) |
@@ -21,12 +21,31 @@
 
 ⚠️ **`ingestion` en `0.0.0.0`:** solo para que un teléfono físico en la misma red Wi-Fi pueda alcanzarla. Si se usa el emulador de Android (`10.0.2.2`) o solo k6, se publica en `127.0.0.1:8001` (variable `INGESTION_BIND`).
 
+⚠️ **Listener de depuración de Kafka (`make up-debug`):** por defecto Kafka solo tiene el *listener* interno (red `backend`) y no publica ningún puerto. `make up-debug` carga además `infra/docker-compose.debug.yml`, que abre `127.0.0.1:${KAFKA_PUBLISH_PORT}` (29092) para herramientas del anfitrión. Ese *listener* **no tiene autenticación**: cualquier proceso local puede publicar en `telemetry.raw.v1` con cualquier `vehicle_id`, saltándose el token de dispositivo (controles B1 y B2 de la ingesta). Úsalo solo para inspeccionar con datos de prueba y vuelve a `make up` al terminar (recrea `kafka` sin el *listener*). Es un archivo adicional y no un servicio con `profiles: [debug]` porque un perfil solo activa o desactiva servicios enteros, y el *listener* es configuración del propio `kafka`. `tests/system/test_local_environment.sh` comprueba que está cerrado por defecto.
+
 ⚠️ **Firma de sesiones de operador:** `fleet-api` es el único servicio que **emite** tokens (de operador), así que es el único que recibe una clave privada, distinta de la de dispositivos. Los tokens de dispositivo se emiten solo con el script de aprovisionamiento (`make device-token`), que se ejecuta fuera de los contenedores de servicio.
+
+### Versiones fijadas (verificadas con `docker pull`, 2026-12-05)
+
+| Imagen | Etiqueta | Nota |
+|---|---|---|
+| `apache/kafka` | `4.3.2` | KRaft; la misma etiqueta usan Compose y `tests/integration/conftest.py` |
+| `timescale/timescaledb-ha` | `pg17.12-ts2.32.2` | PostgreSQL 17.12, TimescaleDB 2.32.2; incluye PostGIS (`postgis.control` presente) |
+| `python` | `3.13.18-slim-trixie` | Base de la imagen del backend |
+| `grafana/k6` | `1.8.3` | Simulador de carga |
+
+Puertos del anfitrión configurables con `INGESTION_PUBLISH_PORT`, `DB_PUBLISH_PORT` y `KAFKA_PUBLISH_PORT` (por defecto 8001, 5432 y 29092; este último solo se publica con `make up-debug`), por si otro proyecto ya los ocupa. Redes: `backend` (interna), `edge` (ingesta y k6) y `debug` (solo para que `db` publique en `127.0.0.1`, y `kafka` con `make up-debug`).
+
+### Memoria y apagado ordenado
+
+- `db`: `mem_limit: 2g` con `shared_buffers=512MB` (25 %, el tope habitual), para que un *checkpoint* y los procesos de TimescaleDB no lleven al contenedor a un OOM. Se bajó `shared_buffers` en lugar de subir el límite porque la suma de límites ya ocupa la mayor parte de los 8 GB de Docker.
+- `stop_grace_period`: 60 s en `db` (el *checkpoint* de cierre debe terminar; un SIGKILL fuerza recuperación), 30 s en `kafka`, `processor` e `ingestion`. En `ingestion`: 15 s de espera de uvicorn (`--timeout-graceful-shutdown`: lectura del cuerpo 10 s + publicación 5 s) + hasta 10 s de `producer.stop()` = 25 s, dentro de los 30 s.
+- `ingestion` usa `--limit-concurrency 1000`: cuenta conexiones, no solo peticiones, y cada dispositivo mantiene una conexión *keep-alive* (500 vehículos semilla × 1, duplicado por el solape al reconectar).
 
 ## 2. Imagen del backend
 
 - Una sola imagen para los cuatro procesos (cambia el comando).
-- Base Python *slim* con versión fijada; *multi-stage* (dependencias con `uv` en la etapa de build).
+- Base Python *slim* con versión fijada; *multi-stage* (dependencias con `uv` en la etapa de build, que se copia de su imagen oficial `ghcr.io/astral-sh/uv:0.13.7` en lugar de instalarse con pip).
 - **Usuario no root**, sin herramientas de compilación en la imagen final.
 - Compose aplica `read_only: true` (con `tmpfs` en `/tmp`), `security_opt: [no-new-privileges:true]`, `cap_drop: [ALL]` y límites de memoria.
 
@@ -49,6 +68,7 @@
 ## 5. Secretos
 
 - `secrets/` (ignorado por git, creado con `make keys`) se monta **de solo lectura** y **por archivo**: cada servicio ve solo la clave que necesita.
+- Los archivos de contraseñas de `secrets/` son `644` y no más restrictivos: cada uno lo leen contenedores con UID distinto al del anfitrión (`db_admin_password` lo leen `db`, UID 1000, y `db-migrate`, UID 10001) y Compose los monta como *bind mounts* sin cambiar propietario ni modo (`uid`, `gid` y `mode` solo existen en Swarm). La barrera es el directorio `secrets/` (`700`), ignorado por git.
 - Variables sensibles desde `.env` (ignorado por git); `.env.example` documenta todas sin valores reales.
 - La clave del LLM solo llega al contenedor `agent`.
 

@@ -19,6 +19,52 @@
 
 ---
 
+## AUD-012: Una corrección de resiliencia que descartaba mensajes leídos de Kafka
+
+- **Fecha / bloque:** 2026-12-05 / change `walking-skeleton`, procesador (corrección del hallazgo R6 de la revisión)
+- **Qué generó la IA:** para que el consumidor no saliera del grupo de Kafka durante una caída de la base de datos, pausó las particiones **una sola vez** y siguió llamando a `getmany(timeout_ms=0)`, descartando lo que devolviera.
+- **Problema y escenario de falla:** tras un rebalanceo durante la caída (se une o se reinicia otro procesador), aiokafka entrega las particiones reasignadas sin pausar. `getmany` leía sus mensajes, los descartaba y avanzaba la posición; al volver la base de datos, el siguiente commit confirmaba un offset posterior y esos mensajes **nunca se persistían**. La corrección de un problema de disponibilidad introdujo una pérdida de datos.
+- **Cómo se detectó:** `streaming-resilience-reviewer` en la re-revisión, verificando el mecanismo en el código instalado de aiokafka 0.15 (`subscription_state.py`).
+- **Refactor aplicado:**
+  - En `processor/interfaces/kafka/consumer.py`, antes de cada `getmany` de la espera se vuelven a pausar todas las particiones asignadas que no lo estén.
+  - Si `getmany` devuelve mensajes de todos modos, se hace `seek` al primer offset recibido.
+  - Al recuperarse solo se reanudan las particiones pausadas por la caída que sigan asignadas.
+  - Tras cada rebalanceo, las listas de pausadas se recortan a la asignación real.
+  - Pruebas: un cambio de asignación a mitad de la caída (unitaria) y un segundo consumidor que se une durante la caída sin perder ninguno de los 30 mensajes (integración). Al revertir la corrección, ambas fallan.
+- **Regla añadida a CLAUDE.md:** "(AUD-012) Toda lectura de Kafka cuyo resultado no se procese debe hacerse con las particiones pausadas o devolver la posición con `seek`; cualquier cambio en el bucle del consumidor lleva una prueba de rebalanceo."
+- **¿Automatizada?:** sí, con las pruebas de rebalanceo durante la caída (`test_records_of_a_partition_assigned_during_an_outage_are_kept_for_recovery` y `test_member_joining_during_an_outage_loses_no_message`).
+
+---
+
+## AUD-011: Tareas marcadas como hechas sin haber visto fallar la prueba primero
+
+- **Fecha / bloque:** 2026-12-05 / change `walking-skeleton`, tareas 3.5, 5.3 y 5.4
+- **Qué generó la IA:** en la 5.3 (persistencia en la hypertable) y la 5.4 (consumidor de Kafka) escribió el código antes que las pruebas; en la 3.5 (logs sin coordenadas) las pruebas pasaron a la primera porque el comportamiento ya existía. Aun así marcó las tres tareas `[x]` sin salvedad, aunque `tasks.md` exige "la prueba primero, que debe fallar".
+- **Problema y escenario de falla:** una prueba que nunca se vio fallar puede no detectar nada. Si el consumidor dejara de confirmar después de persistir, nadie había comprobado que la prueba lo notaría.
+- **Cómo se detectó:** el informe del propio agente implementador, confirmado por `architecture-guardian` durante `/review`.
+- **Refactor aplicado:** al corregir la revisión se revirtieron temporalmente las líneas clave y se comprobó que las pruebas fallan: sin la pausa por caída fallan 2 pruebas, con `_pause` vacío fallan 11 y con el commit antes de persistir fallan 14. Después se restauró el código y se comprobó que el archivo quedaba idéntico. Los informes de los agentes declaran ahora qué pruebas se vieron fallar y cuáles no.
+- **Regla añadida a CLAUDE.md:** "(AUD-011) Una tarea solo se marca `[x]` si su prueba se vio fallar antes de implementar; si se escribió después, se demuestra revirtiendo temporalmente la línea clave, y el informe lo declara."
+- **¿Automatizada?:** no; se revisa a mano en `/review` y en el informe de cada tarea.
+
+---
+
+## AUD-010: Comentario que afirma un comportamiento que el código no cumple
+
+- **Fecha / bloque:** 2026-12-05 / change `walking-skeleton`, ingesta
+- **Qué generó la IA:** un comentario en el router decía "The body is read only after authentication succeeded", pero el middleware de límite de cuerpo leía y descomprimía hasta 1 MB **antes** de la autenticación.
+- **Problema y escenario de falla:** un cliente sin token recibía 413, 415 o 400 en lugar de 401 (en contra de la spec B1) y podía forzar la descompresión de 1 MB por petición sin credenciales, una vía de denegación de servicio. El comentario hacía que cualquier lector, humano o IA, diera la propiedad por garantizada.
+- **Cómo se detectó:** `architecture-guardian` y `security-reviewer` durante `/review`.
+- **Refactor aplicado:**
+  - El middleware (`ingestion/interfaces/http/body_limit.py`) lee el cuerpo solo cuando la ruta lo pide, después de autenticar.
+  - Responde 401 de inmediato a POST, PUT y PATCH sin `Bearer`.
+  - Aplica un tiempo máximo de lectura de 10 s (408).
+  - Uvicorn usa `--limit-concurrency` y `--timeout-graceful-shutdown`.
+  - Pruebas de abuso: 2 MB sin token → 401 sin leer ningún byte; bomba gzip sin token → 401 sin descomprimir. Se corrigió el comentario.
+- **Regla añadida a CLAUDE.md:** "(AUD-010) Un comentario que afirma una propiedad de seguridad o de orden (por ejemplo, 'se autentica antes de leer') debe estar respaldado por una prueba que falle si la propiedad se rompe; si no hay prueba, no se escribe el comentario."
+- **¿Automatizada?:** en parte, con las pruebas de abuso de B1; la regla general se revisa a mano.
+
+---
+
 ## AUD-009: Reglas de OpenSpec descartadas en silencio por YAML sin comillas
 
 - **Fecha / bloque:** 2026-12-05 / Adopción de OpenSpec

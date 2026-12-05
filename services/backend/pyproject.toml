@@ -89,6 +89,11 @@ strict = true
 mypy_path = "src"
 packages = ["fleet"]
 
+[[tool.mypy.overrides]]
+# aiokafka ships neither type hints nor a py.typed marker
+module = ["aiokafka", "aiokafka.*"]
+ignore_missing_imports = true
+
 # ---------------------------------------------------------------------------
 # Pytest
 # ---------------------------------------------------------------------------

@@ -1,0 +1,300 @@
+# Local environment (ADR-015): everything runs with `make up`; nothing here is deployed.
+# Specification: docs/03-architecture/local-environment.md. Every variable has a default so
+# the file also works before `.env` exists; `.env.example` documents them.
+name: fleet-monitor
+
+# Hardening shared by the services we build (controls I1 and I2).
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+# One image for both Python processes; only the command changes. The build context is the
+# repository root because the migrator target needs infra/db/.
+x-backend-build: &backend-build
+  context: ..
+  dockerfile: services/backend/Dockerfile
+
+x-kafka-client-env: &kafka-client-env
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  KAFKA_SECURITY_PROTOCOL: ${KAFKA_SECURITY_PROTOCOL:-PLAINTEXT}
+  KAFKA_SASL_MECHANISM: ${KAFKA_SASL_MECHANISM:-}
+
+# The Python healthcheck is used because the slim image has no curl.
+x-http-health: &http-health
+  test:
+    - CMD
+    - python
+    - -c
+    - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 20s
+
+services:
+  kafka:
+    image: apache/kafka:4.3.2
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      # Only the internal listener. The host-facing DEBUG listener (no authentication, any
+      # producer could write to telemetry.raw.v1 and skip the device token) is added by
+      # docker-compose.debug.yml, which only `make up-debug` loads (review R3).
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # Topics are created explicitly by kafka-init (RF-52); a typo must fail, not create one.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    networks: [backend]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    # Time to close log segments and leave the group cleanly before SIGKILL.
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  kafka-init:
+    image: apache/kafka:4.3.2
+    # 12 partitions: up to 12 processors (ADR-003). 7 days of retention: 604800000 ms.
+    command:
+      - /opt/kafka/bin/kafka-topics.sh
+      - --bootstrap-server
+      - kafka:9092
+      - --create
+      - --if-not-exists
+      - --topic
+      - telemetry.raw.v1
+      - --partitions
+      - "12"
+      - --replication-factor
+      - "1"
+      - --config
+      - retention.ms=604800000
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [backend]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    restart: "no"
+
+  db:
+    image: timescale/timescaledb-ha:pg17.12-ts2.32.2
+    # shared_buffers is 25% of mem_limit (the usual ceiling); the rest is for connections,
+    # maintenance and the page cache. With 1GB of 2g, a checkpoint plus the TimescaleDB
+    # background workers could push the container into an OOM kill. Lowering it costs a little
+    # cache and is safer than raising mem_limit, because the sum of the limits already takes
+    # most of the 8 GB that Docker gets.
+    command: ["postgres", "-c", "shared_buffers=512MB"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fleet}
+      POSTGRES_DB: ${POSTGRES_DB:-fleet}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+    secrets:
+      - db_admin_password
+    ports:
+      - "127.0.0.1:${DB_PUBLISH_PORT:-5432}:5432"
+    volumes:
+      - db-data:/home/postgres/pgdata
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [backend, debug]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    # A shutdown checkpoint of dirty buffers must finish; SIGKILL would force crash recovery.
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  db-migrate:
+    build:
+      <<: *backend-build
+      target: migrator
+    image: fleet-monitor/migrator:local
+    # Migrations, then LOGIN and passwords for the service roles, then the idempotent seed.
+    command:
+      - sh
+      - -c
+      - >-
+        alembic -c infra/db/alembic.ini upgrade head
+        && python infra/db/bootstrap_roles.py
+        && python infra/db/seeds/vehicles.py
+    environment:
+      DB_HOST: db
+      DB_NAME: ${POSTGRES_DB:-fleet}
+      DB_ADMIN_USER: ${POSTGRES_USER:-fleet}
+      DB_ADMIN_PASSWORD_FILE: /run/secrets/db_admin_password
+      PROCESSOR_RW_PASSWORD_FILE: /run/secrets/processor_rw_password
+      VERIFY_RO_PASSWORD_FILE: /run/secrets/verify_ro_password
+      SEED_VEHICLES: ${SEED_VEHICLES:-500}
+    secrets:
+      - db_admin_password
+      - processor_rw_password
+      - verify_ro_password
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [backend]
+    <<: *hardened
+    mem_limit: 256m
+    restart: "no"
+
+  ingestion:
+    build:
+      <<: *backend-build
+      target: service
+    image: fleet-monitor/backend:local
+    command:
+      - uvicorn
+      - fleet.ingestion.bootstrap:create_production_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      # Keep-alive greater than the 60 s idle timeout of the ALB and the 5 s send interval of the
+      # app: with uvicorn's default of 5 s, a client that reuses the connection every ~5 s races
+      # the server close (EOF).
+      - --timeout-keep-alive
+      - "75"
+      # Counts connections as well as in-flight requests, and every device keeps one keep-alive
+      # connection open: 500 seed vehicles x 1 connection, doubled for the overlap while an old
+      # connection closes and the next one opens = 1000 (about 100 KB of buffers each, ~100 MB
+      # of the 512 MB limit). Beyond it uvicorn answers 503 at once instead of queueing memory.
+      - --limit-concurrency
+      - "1000"
+      # In-flight requests finish within the body read deadline (10 s) plus the publish timeout
+      # (5 s) = 15 s. Then producer.stop() (up to 10 s) runs, so 15 + 10 = 25 s fits inside the
+      # 30 s stop_grace_period with 5 s to spare; uvicorn's own wait is capped at the 15 s.
+      - --timeout-graceful-shutdown
+      - "15"
+    environment:
+      <<: *kafka-client-env
+      DEVICE_JWT_PUBLIC_KEY_PATH: /run/secrets/device_signing_public.pem
+      JWT_ISSUER: ${JWT_ISSUER:-fleet-monitor}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-1048576}
+      BODY_READ_TIMEOUT_S: ${BODY_READ_TIMEOUT_S:-10}
+    secrets:
+      - source: device_signing_public
+        target: device_signing_public.pem
+    ports:
+      # 127.0.0.1 unless INGESTION_BIND opens it for a physical phone (control I4).
+      - "${INGESTION_BIND:-127.0.0.1}:${INGESTION_PUBLISH_PORT:-8001}:8000"
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck: *http-health
+    networks: [backend, edge]
+    <<: *hardened
+    mem_limit: 512m
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  processor:
+    build:
+      <<: *backend-build
+      target: service
+    image: fleet-monitor/backend:local
+    command: ["python", "-m", "fleet.processor.bootstrap"]
+    environment:
+      <<: *kafka-client-env
+      DB_HOST: db
+      DB_NAME: ${POSTGRES_DB:-fleet}
+      PROCESSOR_DB_USER: processor_rw
+      PROCESSOR_DB_PASSWORD_FILE: /run/secrets/processor_rw_password
+    secrets:
+      - processor_rw_password
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+    # `unhealthy` because of a paused partition is a signal for the operator. It must not trigger
+    # automatic restarts (no `autoheal`, no `depends_on: service_healthy` on the processor):
+    # restarting does not fix an invalid message.
+    healthcheck: *http-health
+    networks: [backend]
+    <<: *hardened
+    mem_limit: 512m
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  k6:
+    profiles: [load]
+    image: grafana/k6:1.8.3
+    command: ["run", "/scripts/fleet.js"]
+    environment:
+      TARGET_URL: http://ingestion:8000
+      TOKENS_FILE: /run/secrets/k6_device_tokens
+      SEED_VEHICLES: ${SEED_VEHICLES:-500}
+      VUS: ${VUS:-200}
+      INTERVAL_S: ${INTERVAL_S:-10}
+      POINTS_PER_BATCH: ${POINTS_PER_BATCH:-2}
+      DURATION: ${DURATION:-5m}
+      SUMMARY_FILE: /results/summary.json
+    secrets:
+      - k6_device_tokens
+    volumes:
+      - ../tools/load:/scripts:ro
+      - ../tools/load/results:/results
+    depends_on:
+      ingestion:
+        condition: service_healthy
+    networks: [edge]
+    <<: *hardened
+    mem_limit: 1g
+    restart: "no"
+
+networks:
+  # Service-to-service traffic. `internal` keeps it away from the host and the internet.
+  backend:
+    internal: true
+  # Entry from the host: ingestion and the load simulator.
+  edge: {}
+  # Exists only so db can publish its port on 127.0.0.1, and kafka in docker-compose.debug.yml
+  # (controls D4, I4).
+  debug: {}
+
+volumes:
+  kafka-data:
+  db-data:
+
+# One file per secret, mounted read-only only in the containers that list it (control I3).
+# The device signing PRIVATE key is not here: only the provisioning script reads it.
+secrets:
+  device_signing_public:
+    file: ../secrets/device_signing_public.pem
+  db_admin_password:
+    file: ../secrets/db_admin_password
+  processor_rw_password:
+    file: ../secrets/processor_rw_password
+  verify_ro_password:
+    file: ../secrets/verify_ro_password
+  k6_device_tokens:
+    file: ../secrets/k6-device-tokens.json
