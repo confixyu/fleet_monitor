@@ -480,3 +480,125 @@ def test_downgrade_to_0003_drops_the_published_index(database: TestDatabase) -> 
     )
     assert remaining == 0
     upgrade(url)  # applying it again works
+
+
+# ---------------------------------------------------------------------------
+# 0005: auth schema and the `fleet_api` role (change `operator-dashboard`)
+# ---------------------------------------------------------------------------
+OPERATOR_ID = "00000000-0000-0000-0000-0000000000f1"
+INSERT_OPERATOR = (
+    "INSERT INTO auth.operators (id, email, password_hash) "  # noqa: S608 - test constants
+    f"VALUES ('{OPERATOR_ID}', 'op@example.com', '$argon2id$stub')"
+)
+
+
+def _fleet_api_exists(database: TestDatabase) -> bool:
+    return bool(_scalar(database, "SELECT count(*) = 1 FROM pg_roles WHERE rolname = 'fleet_api'"))
+
+
+def test_fleet_api_role_has_a_five_second_statement_timeout_and_cannot_log_in_yet(
+    database: TestDatabase,
+) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    row = _scalar(
+        database,
+        "SELECT json_build_object('config', rolconfig, 'login', rolcanlogin) FROM pg_roles "
+        "WHERE rolname = 'fleet_api'",
+    )
+
+    assert row == {"config": ["statement_timeout=5s"], "login": False}
+
+
+def test_auth_operators_has_the_documented_shape(database: TestDatabase) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    columns = _scalar(
+        database,
+        "SELECT array_agg(column_name::text ORDER BY ordinal_position) "
+        "FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'operators'",
+    )
+
+    assert columns == ["id", "email", "password_hash", "role", "disabled_at", "created_at"]
+
+
+def test_fleet_api_reads_what_it_serves_and_cannot_write_anything(database: TestDatabase) -> None:
+    upgrade(database.sqlalchemy_url())
+    assert _fleet_api_exists(database)
+
+    with psycopg.connect(database.conninfo(), autocommit=True) as connection:
+        _with_vehicle(connection)
+        connection.execute(INSERT_OPERATOR)
+        connection.execute("SET ROLE fleet_api")
+        for table in ("fleet.vehicles", "fleet.vehicle_state", "fleet.zones", "fleet.alerts"):
+            connection.execute(f"SELECT count(*) FROM {table}")  # noqa: S608 - test constants
+        assert connection.execute("SELECT count(*) FROM auth.operators").fetchone() == (1,)
+        for statement in (
+            "UPDATE fleet.vehicles SET active = false",
+            "DELETE FROM fleet.alerts",
+            INSERT_STATE,
+            INSERT_OUTBOX,
+            INSERT_OPERATOR.replace(OPERATOR_ID, "00000000-0000-0000-0000-0000000000f2"),
+            "UPDATE auth.operators SET disabled_at = now()",
+            "DELETE FROM auth.operators",
+        ):
+            with pytest.raises(errors.InsufficientPrivilege):
+                connection.execute(statement)
+
+
+def test_fleet_api_cannot_read_the_history_the_outbox_or_the_devices(
+    database: TestDatabase,
+) -> None:
+    upgrade(database.sqlalchemy_url())
+    assert _fleet_api_exists(database)
+
+    with psycopg.connect(database.conninfo(), autocommit=True) as connection:
+        connection.execute("SET ROLE fleet_api")
+        for table in ("telemetry.telemetry_points", "fleet.outbox", "fleet.devices", "fleet.stops"):
+            with pytest.raises(errors.InsufficientPrivilege):
+                connection.execute(f"SELECT count(*) FROM {table}")  # noqa: S608 - test constants
+
+
+def test_other_roles_cannot_read_the_operators(database: TestDatabase) -> None:
+    upgrade(database.sqlalchemy_url())
+    assert _fleet_api_exists(database)
+
+    with psycopg.connect(database.conninfo(), autocommit=True) as connection:
+        for role in ("processor_rw", "verify_ro"):
+            connection.execute(f"SET ROLE {role}")
+            with pytest.raises(errors.InsufficientPrivilege):
+                connection.execute("SELECT count(*) FROM auth.operators")
+            connection.execute("RESET ROLE")
+
+
+def test_operator_role_and_email_constraints(database: TestDatabase) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    with psycopg.connect(database.conninfo(), autocommit=True) as connection:
+        connection.execute(INSERT_OPERATOR)
+        with pytest.raises(errors.UniqueViolation):
+            connection.execute(
+                INSERT_OPERATOR.replace(OPERATOR_ID, "00000000-0000-0000-0000-0000000000f2")
+            )
+        with pytest.raises(errors.CheckViolation):
+            connection.execute("UPDATE auth.operators SET role = 'admin'")
+
+
+def test_downgrade_to_0004_removes_auth_and_the_role_and_keeps_the_rest(
+    database: TestDatabase,
+) -> None:
+    url = database.sqlalchemy_url()
+    upgrade(url)
+    assert _fleet_api_exists(database)
+
+    downgrade(url, "0004")
+
+    leftovers = _scalar(
+        database,
+        "SELECT (SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'auth') "
+        "+ (SELECT count(*) FROM pg_roles WHERE rolname = 'fleet_api')",
+    )
+    kept = _scalar(database, "SELECT count(*) FROM fleet.alerts")
+    assert leftovers == 0
+    assert kept == 0
+    upgrade(url)  # applying it again works

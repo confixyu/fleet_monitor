@@ -2,7 +2,8 @@
 
 Runs after `alembic upgrade head` (the migrations create the roles NOLOGIN and without a
 password). Required environment, see connection.py for the DB_* ones:
-  PROCESSOR_RW_PASSWORD_FILE, VERIFY_RO_PASSWORD_FILE  paths of the secret files
+  PROCESSOR_RW_PASSWORD_FILE, VERIFY_RO_PASSWORD_FILE, FLEET_API_PASSWORD_FILE
+  paths of the secret files
 """
 
 import os
@@ -21,6 +22,7 @@ from connection import admin_conninfo, read_secret  # noqa: E402
 ROLE_PASSWORD_FILES = {
     "processor_rw": "PROCESSOR_RW_PASSWORD_FILE",
     "verify_ro": "VERIFY_RO_PASSWORD_FILE",
+    "fleet_api": "FLEET_API_PASSWORD_FILE",
 }
 
 

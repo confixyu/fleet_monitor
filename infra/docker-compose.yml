@@ -148,6 +148,7 @@ services:
         alembic -c infra/db/alembic.ini upgrade head
         && python infra/db/bootstrap_roles.py
         && python infra/db/seeds/vehicles.py
+        && python infra/db/seeds/operators.py
     environment:
       DB_HOST: db
       DB_NAME: ${POSTGRES_DB:-fleet}
@@ -155,11 +156,16 @@ services:
       DB_ADMIN_PASSWORD_FILE: /run/secrets/db_admin_password
       PROCESSOR_RW_PASSWORD_FILE: /run/secrets/processor_rw_password
       VERIFY_RO_PASSWORD_FILE: /run/secrets/verify_ro_password
+      FLEET_API_PASSWORD_FILE: /run/secrets/fleet_api_password
       SEED_VEHICLES: ${SEED_VEHICLES:-500}
+      # Only this container sees the operator password; the seed hashes it (Argon2id).
+      SEED_OPERATOR_EMAIL: ${SEED_OPERATOR_EMAIL:-}
+      SEED_OPERATOR_PASSWORD: ${SEED_OPERATOR_PASSWORD:-}
     secrets:
       - db_admin_password
       - processor_rw_password
       - verify_ro_password
+      - fleet_api_password
     depends_on:
       db:
         condition: service_healthy
@@ -278,6 +284,75 @@ services:
     stop_grace_period: 50s
     restart: unless-stopped
 
+  fleet-api:
+    build:
+      <<: *backend-build
+      target: service
+    image: fleet-monitor/backend:local
+    command:
+      - uvicorn
+      - fleet.fleet_api.bootstrap:create_production_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --timeout-graceful-shutdown
+      - "5"
+    environment:
+      <<: *kafka-client-env
+      DB_HOST: db
+      DB_NAME: ${POSTGRES_DB:-fleet}
+      FLEET_API_DB_PASSWORD_FILE: /run/secrets/fleet_api_password
+      # Only the session pair: no device keys, no LLM key.
+      SESSION_JWT_PRIVATE_KEY_PATH: /run/secrets/session_signing_private.pem
+      SESSION_JWT_PUBLIC_KEY_PATH: /run/secrets/session_signing_public.pem
+      JWT_ISSUER: ${JWT_ISSUER:-fleet-monitor}
+      OPERATOR_SESSION_HOURS: ${OPERATOR_SESSION_HOURS:-8}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
+      # The only client is the dashboard nginx, which overwrites X-Forwarded-For.
+      TRUST_FORWARDED_FOR: "true"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    secrets:
+      - fleet_api_password
+      - source: session_signing_private
+        target: session_signing_private.pem
+      - source: session_signing_public
+        target: session_signing_public.pem
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+    healthcheck: *http-health
+    # `edge` only so the dashboard nginx can reach it; no port is published.
+    networks: [backend, edge]
+    <<: *hardened
+    mem_limit: 512m
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ../apps/dashboard
+    image: fleet-monitor/dashboard:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      fleet-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks: [edge]
+    <<: *hardened
+    mem_limit: 128m
+    stop_grace_period: 10s
+    restart: unless-stopped
+
   k6:
     profiles: [load]
     image: grafana/k6:1.8.3
@@ -324,6 +399,12 @@ volumes:
 # One file per secret, mounted read-only only in the containers that list it (control I3).
 # The device signing PRIVATE key is not here: only the provisioning script reads it.
 secrets:
+  session_signing_private:
+    file: ../secrets/session_signing_private.pem
+  session_signing_public:
+    file: ../secrets/session_signing_public.pem
+  fleet_api_password:
+    file: ../secrets/fleet_api_password
   device_signing_public:
     file: ../secrets/device_signing_public.pem
   db_admin_password:

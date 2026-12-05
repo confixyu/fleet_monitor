@@ -166,6 +166,70 @@ class ProcessorSettings(_EnvSettings):
     log_level: str = "INFO"
 
 
+class FleetApiSettings(_EnvSettings):
+    """Settings of the `fleet_api` process."""
+
+    kafka_bootstrap_servers: str
+    kafka_security_protocol: str = "PLAINTEXT"
+    kafka_sasl_mechanism: str = ""
+    kafka_topic_state_changed: str = "vehicle.state-changed.v1"
+    kafka_topic_alerts: str = "alerts.v1"
+    # The consumer group is `<prefix>-<uuid of the process>`: every instance reads everything and
+    # commits nothing (the feed is an ephemeral projection; the snapshot covers what was missed).
+    kafka_group_prefix: str = "fleet-api"
+    # Startup waits this long for the database and Kafka (retrying with backoff), then exits and
+    # Compose's restart policy takes over (a cold TimescaleDB takes ~20 s).
+    startup_timeout_s: float = 60.0
+    startup_retry_base_s: float = 1.0
+    startup_retry_max_s: float = 5.0
+    # Poll: up to 500 records or 500 ms. At 1.000 changes/s that is two polls a second.
+    consumer_max_records: int = 500
+    consumer_timeout_ms: int = 500
+    consumer_retry_base_s: float = 1.0
+    consumer_retry_max_s: float = 30.0
+    db_host: str
+    db_port: int = 5432
+    db_name: str
+    fleet_api_db_user: str = "fleet_api"
+    fleet_api_db_password_file: str
+    # Every query holds a connection only while it runs (a login, a list, the snapshot of a new
+    # stream). 5 covers a handful of operators with the 5 login attempts a minute per IP, with
+    # room for the snapshot of each reconnect; the role's `statement_timeout` is 5 s.
+    db_pool_min_size: int = 1
+    db_pool_max_size: int = 5
+    db_query_timeout_s: float = 10.0
+    session_jwt_private_key_path: str
+    session_jwt_public_key_path: str
+    jwt_issuer: str
+    session_jwt_audience: str = "fleet-dashboard"
+    operator_session_hours: float = 8.0
+    # Exact origin of the dashboard: the only one accepted for login and logout (B7).
+    allowed_origin: str
+    # Login: 5 attempts per minute and IP (ADR-017 section 5), in memory.
+    login_attempts_per_minute: int = 5
+    login_window_s: float = 60.0
+    # Request bodies are tiny (a login); 1 MB is the project-wide limit (SECURITY.md).
+    max_body_bytes: int = 1_048_576
+    # Live stream (design decision 3). One batch of vehicles per second and connection; an
+    # alert queue holds at most `stream_max_alerts` per connection (`GET /v1/alerts` caps at 200).
+    stream_window_s: float = 1.0
+    stream_heartbeat_s: float = 15.0
+    stream_max_alerts: int = 200
+    # 100.000 ids of 16 bytes (about 10 MB with the dictionary overhead): minutes of events at the
+    # peak rate of 1.000 changes/s, more than any redelivery after a consumer error.
+    stream_remembered_ids: int = 100_000
+    # Shutdown, counted from the stop signal: the consumer finishes its poll (at most
+    # `consumer_timeout_ms` = 0,5 s) and then the consumer client and the pool are closed, each
+    # capped at `shutdown_close_timeout_s`. 3 x 5 s = 15 s worst case, under the 30 s Compose
+    # gives before SIGKILL; the deadline (10 s) is the safety net over it.
+    shutdown_close_timeout_s: float = 5.0
+    shutdown_deadline_s: float = 10.0
+    # Set only behind the dashboard's nginx, which overwrites `X-Forwarded-For` (a client that
+    # reaches the service directly could forge it and skip the login limit).
+    trust_forwarded_for: bool = False
+    log_level: str = "INFO"
+
+
 def _load[S: _EnvSettings](settings_cls: type[S], environ: Mapping[str, str]) -> S:
     fields = settings_cls.model_fields
     values = {k.lower(): v for k, v in environ.items() if k.lower() in fields}
@@ -189,3 +253,8 @@ def load_ingestion_settings(environ: Mapping[str, str] | None = None) -> Ingesti
 def load_processor_settings(environ: Mapping[str, str] | None = None) -> ProcessorSettings:
     """Load processor settings from `environ` (defaults to the process environment)."""
     return _load(ProcessorSettings, os.environ if environ is None else environ)
+
+
+def load_fleet_api_settings(environ: Mapping[str, str] | None = None) -> FleetApiSettings:
+    """Load fleet_api settings from `environ` (defaults to the process environment)."""
+    return _load(FleetApiSettings, os.environ if environ is None else environ)

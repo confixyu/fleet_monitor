@@ -22,13 +22,12 @@ from fleet.ingestion.interfaces.http.errors import ProblemError
 from fleet.ingestion.interfaces.http.problem import (
     BAD_REQUEST,
     PAYLOAD_TOO_LARGE,
-    PROBLEM_CONTENT_TYPE,
     REQUEST_TIMEOUT,
     UNAUTHORIZED,
     UNSUPPORTED_MEDIA_TYPE,
-    Problem,
 )
 from fleet.shared.logging import current_request_id, log_event
+from fleet.shared.problem import PROBLEM_CONTENT_TYPE, Problem
 
 logger = logging.getLogger(__name__)
 

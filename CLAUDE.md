@@ -102,6 +102,7 @@ MVP con telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA (
 
 ## Lecciones aprendidas
 Cada hallazgo de `docs/ai-audit/LOG.md` se convierte en una regla aquí.
+- (AUD-014) Lo que una prueba simula con un doble (mapa, WebGL, workers, servicios de terceros) se verifica en el navegador real con el sistema levantado antes de cerrar el change: la consola sin errores y la función visible.
 - (AUD-013) Cada invariante del agregado se prueba por todos los caminos que lo modifican (consumo y barrido), no solo por el principal; las reglas de un camino secundario usan los mismos predicados del dominio.
 - (AUD-012) Toda lectura de Kafka cuyo resultado no se procese debe hacerse con las particiones pausadas o devolver la posición con `seek`; cualquier cambio en el bucle del consumidor lleva una prueba de rebalanceo.
 - (AUD-011) Una tarea solo se marca `[x]` si su prueba se vio fallar antes de implementar; si se escribió después, se demuestra revirtiendo temporalmente la línea clave, y el informe lo declara.

@@ -13,8 +13,8 @@ from fleet.ingestion.interfaces.http.body_limit import (
 )
 from fleet.ingestion.interfaces.http.dependencies import IngestionDependencies
 from fleet.ingestion.interfaces.http.errors import install_error_handlers
-from fleet.ingestion.interfaces.http.middleware import RequestContextMiddleware
 from fleet.ingestion.interfaces.http.router import router
+from fleet.shared.request_context import RequestContextMiddleware
 
 Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 

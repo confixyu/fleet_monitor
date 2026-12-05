@@ -5,12 +5,14 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from argon2 import PasswordHasher
 
 from tests.integration.conftest import TestDatabase
 from tests.integration.db_tools import upgrade
 
 from bootstrap_roles import bootstrap_roles  # isort: skip - resolved through db_tools' sys.path
 from seeds.zones import ZONES_FILE, load_zones, seed_zones  # isort: skip
+from seeds.operators import OperatorSeedError, seed_operator  # isort: skip
 from seeds.vehicles import device_id, plate, seed_vehicles, vehicle_id  # isort: skip
 
 pytestmark = pytest.mark.integration
@@ -172,3 +174,87 @@ def test_zone_file_has_fixed_ids_and_closed_rings() -> None:
         ring = zone["polygon"]["coordinates"][0]
         assert zone["polygon"]["type"] == "Polygon"
         assert ring[0] == ring[-1]
+
+
+# ---------------------------------------------------------------------------
+# Operator seed and the `fleet_api` role (change `operator-dashboard`)
+# ---------------------------------------------------------------------------
+FLEET_API_PASSWORD = "fleet-api-secret"  # noqa: S105
+OPERATOR_EMAIL = "Operator@Example.com"
+OPERATOR_PASSWORD = "a-long-operator-password"  # noqa: S105
+
+
+def _stored_operator(connection: psycopg.Connection) -> tuple[str, str]:
+    row = connection.execute("SELECT email, password_hash FROM auth.operators").fetchone()
+    assert row is not None
+    return str(row[0]), str(row[1])
+
+
+def test_operator_seed_stores_an_argon2id_hash_and_a_lowercase_email(
+    database: TestDatabase,
+) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    with psycopg.connect(database.conninfo()) as connection:
+        seed_operator(connection, OPERATOR_EMAIL, OPERATOR_PASSWORD)
+        email, password_hash = _stored_operator(connection)
+
+    assert email == "operator@example.com"
+    assert password_hash.startswith("$argon2id$")
+    assert OPERATOR_PASSWORD not in password_hash
+
+
+def test_operator_seed_twice_keeps_one_operator_and_follows_a_password_change(
+    database: TestDatabase,
+) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    with psycopg.connect(database.conninfo()) as connection:
+        seed_operator(connection, OPERATOR_EMAIL, OPERATOR_PASSWORD)
+        seed_operator(connection, OPERATOR_EMAIL, "another-long-password")
+        count = connection.execute("SELECT count(*) FROM auth.operators").fetchone()
+        _, password_hash = _stored_operator(connection)
+
+    assert count == (1,)
+    assert PasswordHasher().verify(password_hash, "another-long-password")
+
+
+@pytest.mark.parametrize("password", ["", "   "])
+def test_operator_seed_fails_clearly_without_a_password(
+    database: TestDatabase, password: str
+) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    with (
+        psycopg.connect(database.conninfo()) as connection,
+        pytest.raises(OperatorSeedError, match="SEED_OPERATOR_PASSWORD"),
+    ):
+        seed_operator(connection, OPERATOR_EMAIL, password)
+
+    with psycopg.connect(database.conninfo()) as connection:
+        assert connection.execute("SELECT count(*) FROM auth.operators").fetchone() == (0,)
+
+
+def test_operator_seed_fails_clearly_without_an_email(database: TestDatabase) -> None:
+    upgrade(database.sqlalchemy_url())
+
+    with (
+        psycopg.connect(database.conninfo()) as connection,
+        pytest.raises(OperatorSeedError, match="SEED_OPERATOR_EMAIL"),
+    ):
+        seed_operator(connection, "", OPERATOR_PASSWORD)
+
+
+def test_fleet_api_can_log_in_after_the_bootstrap_and_has_the_timeout(
+    database: TestDatabase,
+) -> None:
+    upgrade(database.sqlalchemy_url())
+    with psycopg.connect(database.conninfo()) as connection:
+        seed_operator(connection, OPERATOR_EMAIL, OPERATOR_PASSWORD)
+
+    bootstrap_roles(database.conninfo(), {"fleet_api": FLEET_API_PASSWORD})
+
+    with psycopg.connect(database.conninfo("fleet_api", FLEET_API_PASSWORD)) as api:
+        assert api.execute("SHOW statement_timeout").fetchone() == ("5s",)
+        _, password_hash = _stored_operator(api)
+    assert password_hash.startswith("$argon2id$")

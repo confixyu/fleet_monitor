@@ -1,29 +1,6 @@
-"""RFC 9457 `application/problem+json` bodies. Never carries internal detail (control B5)."""
+"""Problems specific to the ingestion service (the generic type lives in `fleet.shared.problem`)."""
 
-import json
-from dataclasses import dataclass
-from typing import Any
-
-PROBLEM_CONTENT_TYPE = "application/problem+json"
-_TYPE_PREFIX = "https://fleet-monitor.example/problems/"
-
-
-@dataclass(frozen=True, slots=True)
-class Problem:
-    slug: str
-    title: str
-    status: int
-
-    def body(self, request_id: str | None, extra: dict[str, Any] | None = None) -> bytes:
-        document: dict[str, Any] = {
-            "type": f"{_TYPE_PREFIX}{self.slug}",
-            "title": self.title,
-            "status": self.status,
-            "request_id": request_id,
-            **(extra or {}),
-        }
-        return json.dumps(document).encode()
-
+from fleet.shared.problem import Problem
 
 BAD_REQUEST = Problem("bad-request", "Unreadable request body", 400)
 UNAUTHORIZED = Problem("unauthorized", "Authentication required", 401)

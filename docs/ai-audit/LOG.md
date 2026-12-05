@@ -19,6 +19,28 @@
 
 ---
 
+## AUD-014: Integraciones del navegador dadas por buenas con pruebas que las simulan
+
+- **Fecha / bloque:** 2026-12-05 / change `operator-dashboard`, mapa del dashboard y nginx
+- **Qué generó la IA:**
+  - Configuró nginx con `Referrer-Policy: no-referrer`.
+  - Cargó MapLibre 6 desde el build de Vite sin ocuparse de su *web worker*.
+  - Probó el mapa solo con un adaptador falso, sin WebGL ni red, y marcó las tareas como hechas con todas las pruebas en verde.
+- **Problema y escenario de falla:** con el sistema levantado, el mapa no servía para nada:
+  - **Teselas:** OpenStreetMap respondía 403 "Access blocked" a cada tesela, porque su política bloquea los navegadores que no envían `Referer`.
+  - **Vehículos:** no se dibujaba ninguno ("Worker failed to load"). MapLibre busca su *worker* junto a su propio módulo, un archivo que Vite no emite, y además nginx servía `.mjs` como `application/octet-stream`, que el navegador rechaza para un módulo.
+  - **Lo que sí funcionaba:** el resto del dashboard (login, SSE, alertas). Por eso las 33 pruebas y la revisión de tres agentes no lo detectaron.
+- **Cómo se detectó:** en la verificación manual (tarea 6.2). Primero con la captura del usuario y después leyendo la consola del navegador real.
+- **Refactor aplicado:**
+  - El documento usa `strict-origin-when-cross-origin`, que envía a terceros solo el origen. Las respuestas de la API mantienen `no-referrer`.
+  - `maplibre-gl-worker.mjs` se importa como asset con `?url` y se pasa a `setWorkerUrl`, la API pública de MapLibre.
+  - nginx declara `types { text/javascript mjs; }`.
+  - Verificado en Chrome: teselas visibles y vehículos que cambian de color con la carga.
+- **Regla añadida a CLAUDE.md:** "(AUD-014) Lo que una prueba simula con un doble (mapa, WebGL, workers, servicios de terceros) se verifica en el navegador real con el sistema levantado antes de cerrar el change: la consola sin errores y la función visible."
+- **¿Automatizada?:** no; queda en la verificación manual de cada change con interfaz (tarea de escenarios manuales), revisando la consola.
+
+---
+
 ## AUD-013: Invariante protegida en un camino del agregado y olvidada en otro
 
 - **Fecha / bloque:** 2026-12-05 / change `fleet-tracking-domain`, *sweeper*

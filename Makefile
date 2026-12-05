@@ -4,7 +4,7 @@ COMPOSE = docker compose $(if $(wildcard .env),--env-file .env) -f infra/docker-
 # Adds the unauthenticated Kafka listener on 127.0.0.1 (debug only; see docker-compose.debug.yml)
 COMPOSE_DEBUG = $(COMPOSE) -f infra/docker-compose.debug.yml
 BACKEND = services/backend
-DB_SECRETS = db_admin_password processor_rw_password verify_ro_password
+DB_SECRETS = db_admin_password processor_rw_password verify_ro_password fleet_api_password
 
 .PHONY: up-debug keys db-secrets device-token load-tokens evals clean iac-check spec-check up down logs ps lint typecheck lint-imports test test-integration check dashboard-test mobile-test load verify-load
 

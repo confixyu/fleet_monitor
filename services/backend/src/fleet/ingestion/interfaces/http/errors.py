@@ -16,11 +16,10 @@ from fleet.ingestion.interfaces.http.problem import (
     BROKER_UNAVAILABLE,
     INTERNAL_ERROR,
     INVALID_BATCH,
-    PROBLEM_CONTENT_TYPE,
     UNAUTHORIZED,
-    Problem,
 )
 from fleet.shared.logging import current_request_id, log_event
+from fleet.shared.problem import PROBLEM_CONTENT_TYPE, Problem
 
 logger = logging.getLogger(__name__)
 

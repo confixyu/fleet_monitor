@@ -8,6 +8,7 @@ import pytest
 from fleet.shared.config import (
     ConfigurationError,
     IngestionSettings,
+    load_fleet_api_settings,
     load_ingestion_settings,
     load_processor_settings,
 )
@@ -199,3 +200,38 @@ def test_the_worst_case_of_the_shutdown_fits_in_its_deadline_and_in_the_compose_
 
     assert worst_case_s == 43.0
     assert worst_case_s <= settings.shutdown_deadline_s < grace_s
+
+
+FLEET_API_REQUIRED = {
+    "KAFKA_BOOTSTRAP_SERVERS": "kafka:9092",
+    "DB_HOST": "db",
+    "DB_NAME": "fleet",
+    "FLEET_API_DB_PASSWORD_FILE": "/run/secrets/fleet_api_password",
+    "SESSION_JWT_PRIVATE_KEY_PATH": "/run/secrets/session_signing_private.pem",
+    "SESSION_JWT_PUBLIC_KEY_PATH": "/run/secrets/session_signing_public.pem",
+    "JWT_ISSUER": "fleet-monitor",
+    "ALLOWED_ORIGIN": "http://localhost:8080",
+}
+
+
+@pytest.mark.unit
+def test_fleet_api_defaults_match_the_design() -> None:
+    settings = load_fleet_api_settings(FLEET_API_REQUIRED)
+
+    assert settings.fleet_api_db_user == "fleet_api"
+    assert settings.session_jwt_audience == "fleet-dashboard"
+    assert settings.operator_session_hours == 8.0
+    assert settings.login_attempts_per_minute == 5
+    assert settings.stream_window_s == 1.0
+    assert settings.stream_heartbeat_s == 15.0
+    assert settings.stream_remembered_ids == 100_000
+    assert settings.trust_forwarded_for is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("missing", ["ALLOWED_ORIGIN", "SESSION_JWT_PRIVATE_KEY_PATH"])
+def test_fleet_api_requires_its_secrets_and_the_origin(missing: str) -> None:
+    env = {k: v for k, v in FLEET_API_REQUIRED.items() if k != missing}
+
+    with pytest.raises(ConfigurationError, match=missing):
+        load_fleet_api_settings(env)
