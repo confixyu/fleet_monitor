@@ -1,0 +1,179 @@
+import 'package:fleet_mobile/domain/domain.dart';
+import 'package:fleet_mobile/presentation/app.dart';
+import 'package:fleet_mobile/presentation/providers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/fake_location_source.dart';
+import '../support/fake_token_store.dart';
+import '../support/fakes.dart';
+
+void main() {
+  late FakeQueue queue;
+  late FakeGateway gateway;
+  late FakeClock clock;
+  late FakeTokenStore tokens;
+  late FakeLocationSource location;
+  late FakeLogger logger;
+
+  setUp(() {
+    queue = FakeQueue();
+    gateway = FakeGateway();
+    clock = FakeClock(DateTime.now().toUtc());
+    tokens = FakeTokenStore();
+    location = FakeLocationSource(LocationPermission.granted);
+    logger = FakeLogger();
+  });
+
+  Future<void> pumpApp(WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pointQueueProvider.overrideWithValue(queue),
+          ingestionGatewayProvider.overrideWithValue(gateway),
+          clockProvider.overrideWithValue(clock),
+          idGeneratorProvider.overrideWithValue(FakeIds()),
+          tokenStoreProvider.overrideWithValue(tokens),
+          locationSourceProvider.overrideWithValue(location),
+          loggerProvider.overrideWithValue(logger),
+        ],
+        child: const FleetApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('without a token the setup screen is shown', (tester) async {
+    await queue.enqueue(pointAt(clock.current, 'queued'));
+    await pumpApp(tester);
+
+    expect(find.text('Configurar dispositivo'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.textContaining('pendientes'), findsNothing);
+    expect(gateway.sentBatches, isEmpty);
+    expect(queue.takeBatchCalls, 0);
+    expect(await queue.pendingCount(), 1);
+  });
+
+  testWidgets('saving a token moves to the main screen', (tester) async {
+    await pumpApp(tester);
+
+    await tester.enterText(find.byType(TextField), ' my-token ');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+
+    expect(tokens.token, 'my-token');
+    expect(find.textContaining('pendientes'), findsOneWidget);
+  });
+
+  testWidgets('shows the pending count and the last successful sync', (
+    tester,
+  ) async {
+    tokens.token = 't';
+    // One successful sync at 10:15 local time, then 37 points that stay queued.
+    clock.current = DateTime(2026, 1, 1, 10, 15).toUtc();
+    await queue.enqueue(pointAt(clock.current, 'seed'));
+    await pumpApp(tester);
+
+    for (var i = 0; i < 37; i++) {
+      await queue.enqueue(pointAt(clock.current, 'p$i'));
+    }
+    gateway.script.add(const RetryLater(retryAfter: Duration(hours: 1)));
+    await tester.tap(find.text('Sincronizar ahora'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('37 pendientes'), findsOneWidget);
+    expect(find.text('último sync 10:15'), findsOneWidget);
+  });
+
+  testWidgets('a denied permission is explained and nothing is captured', (
+    tester,
+  ) async {
+    tokens.token = 't';
+    location = FakeLocationSource(LocationPermission.denied);
+
+    await pumpApp(tester);
+    location.controller.add(GeoFix(lat: 1, lon: 2, recordedAt: clock.current));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Sin permiso de ubicación no se captura'),
+      findsOneWidget,
+    );
+    expect(await queue.pendingCount(), 0);
+  });
+
+  testWidgets('captured positions grow the pending counter', (tester) async {
+    tokens.token = 't';
+    gateway.script.add(const RetryLater(retryAfter: Duration(hours: 1)));
+    await pumpApp(tester);
+
+    location.controller.add(GeoFix(lat: 1, lon: 2, recordedAt: clock.current));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 pendiente'), findsOneWidget);
+  });
+
+  testWidgets('a failing sync does not stop the capture', (tester) async {
+    tokens.token = 't';
+    for (var i = 0; i < 49; i++) {
+      await queue.enqueue(pointAt(clock.current, 'p$i'));
+    }
+    queue.failOnTakeBatch = StateError('db down');
+    await pumpApp(tester);
+    // Past the backoff the failed startup sync left behind.
+    clock.advance(const Duration(minutes: 10));
+
+    // The 50th pending point triggers a sync that fails.
+    location.controller.add(GeoFix(lat: 1, lon: 2, recordedAt: clock.current));
+    await tester.pumpAndSettle();
+    location.controller.add(GeoFix(lat: 1, lon: 2, recordedAt: clock.current));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Captura activa'), findsOneWidget);
+    expect(find.text('51 pendientes'), findsOneWidget);
+    expect(logger.entries, contains('sync cycle failed (StateError)'));
+  });
+
+  testWidgets('an unauthorized device is reported and keeps its points', (
+    tester,
+  ) async {
+    tokens.token = 't';
+    await queue.enqueue(pointAt(clock.current, 'a'));
+    gateway.script.add(const Unauthorized());
+
+    await pumpApp(tester);
+
+    expect(find.textContaining('Dispositivo no autorizado'), findsOneWidget);
+    expect(await queue.pendingCount(), 1);
+  });
+
+  testWidgets(
+    'an unauthorized device can change its token and keeps its points',
+    (tester) async {
+      tokens.token = 't';
+      await queue.enqueue(pointAt(clock.current, 'a'));
+      gateway.script.add(const Unauthorized());
+      await pumpApp(tester);
+
+      await tester.tap(find.text('Cambiar token'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Configurar dispositivo'), findsOneWidget);
+      expect(tokens.token, isNull);
+      expect(await queue.pendingCount(), 1);
+    },
+  );
+
+  testWidgets('discarded points are announced', (tester) async {
+    tokens.token = 't';
+    await queue.enqueue(
+      pointAt(clock.current.subtract(const Duration(hours: 25)), 'old'),
+    );
+
+    await pumpApp(tester);
+
+    expect(find.textContaining('1 punto descartado'), findsOneWidget);
+  });
+}

@@ -1,0 +1,3 @@
+# Application identifiers only. No secrets: Play credentials come from the
+# environment (see the Fastfile).
+package_name("co.fleetmonitor.fleet_mobile")

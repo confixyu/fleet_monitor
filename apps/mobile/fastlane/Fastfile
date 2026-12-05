@@ -1,0 +1,52 @@
+# Android release lanes. iOS is out of scope for now (docs/07-mobile/mobile-cicd.md).
+#
+# Environment (all provided by .github/workflows/mobile-release.yml):
+#   PROD_INGESTION_URL          HTTPS ingestion URL baked into the prod build
+#   VERSION_NAME                versionName (from the mobile-vX.Y.Z tag), optional
+#   GITHUB_RUN_NUMBER           versionCode (monotonic)
+#   ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD,
+#   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD   signing, read by Gradle
+#   PLAY_SERVICE_ACCOUNT_JSON   Google Play credentials, optional
+
+require "shellwords"
+
+default_platform(:android)
+
+AAB_PATH = "build/app/outputs/bundle/prodRelease/app-prod-release.aab".freeze
+SYMBOLS_DIR = "build/symbols".freeze
+
+platform :android do
+  desc "Build the signed, obfuscated prod AAB and upload it to Google Play (internal track)"
+  lane :beta do
+    build_release
+    upload_to_play_store(
+      track: "internal",
+      aab: File.expand_path("../#{AAB_PATH}", __dir__),
+      json_key_data: ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON")
+    )
+  end
+
+  desc "Build the signed, obfuscated prod AAB and leave it for the CI artifact"
+  lane :artifact do
+    build_release
+    UI.success("AAB ready at apps/mobile/#{AAB_PATH}; debug symbols in apps/mobile/#{SYMBOLS_DIR}")
+  end
+
+  private_lane :build_release do
+    ingestion_url = ENV["PROD_INGESTION_URL"].to_s
+    UI.user_error!("PROD_INGESTION_URL is required for the prod build") if ingestion_url.empty?
+    UI.user_error!("PROD_INGESTION_URL must be an https:// URL") unless ingestion_url.start_with?("https://")
+
+    args = [
+      "flutter", "build", "appbundle",
+      "--flavor", "prod", "--release",
+      "--obfuscate", "--split-debug-info=#{SYMBOLS_DIR}",
+      "--dart-define=INGESTION_URL=#{ingestion_url}"
+    ]
+    args += ["--build-number", ENV["GITHUB_RUN_NUMBER"]] unless ENV["GITHUB_RUN_NUMBER"].to_s.empty?
+    args += ["--build-name", ENV["VERSION_NAME"]] unless ENV["VERSION_NAME"].to_s.empty?
+
+    # Fastlane runs from the fastlane/ folder; the Flutter project is one up.
+    sh("cd .. && #{args.shelljoin}")
+  end
+end

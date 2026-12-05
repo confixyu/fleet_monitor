@@ -19,9 +19,9 @@
 
 ---
 
-## AUD-014: Integraciones del navegador dadas por buenas con pruebas que las simulan
+## AUD-014: Integraciones del navegador y del dispositivo dadas por buenas con pruebas que las simulan
 
-- **Fecha / bloque:** 2026-12-05 / change `operator-dashboard`, mapa del dashboard y nginx
+- **Fecha / bloque:** 2026-12-05 / change `operator-dashboard` (mapa del dashboard y nginx) y change `mobile-app` (ubicación y token en Android)
 - **Qué generó la IA:**
   - Configuró nginx con `Referrer-Policy: no-referrer`.
   - Cargó MapLibre 6 desde el build de Vite sin ocuparse de su *web worker*.
@@ -36,7 +36,11 @@
   - `maplibre-gl-worker.mjs` se importa como asset con `?url` y se pasa a `setWorkerUrl`, la API pública de MapLibre.
   - nginx declara `types { text/javascript mjs; }`.
   - Verificado en Chrome: teselas visibles y vehículos que cambian de color con la carga.
-- **Regla añadida a CLAUDE.md:** "(AUD-014) Lo que una prueba simula con un doble (mapa, WebGL, workers, servicios de terceros) se verifica en el navegador real con el sistema levantado antes de cerrar el change: la consola sin errores y la función visible."
+- **Segunda aparición, en la app móvil (verificación en el emulador):**
+  - **Captura detenida por un consentimiento:** `geolocator` usaba el proveedor *fused* de Google Play, que pide el consentimiento "Location Accuracy" al iniciar; si el conductor lo rechazaba, la captura se detenía. Corrección: `forceLocationManager: true`.
+  - **Sin salida del estado "no autorizado":** el aviso pedía revisar el token, pero ninguna pantalla permitía cambiarlo sin borrar los datos de la app y, con ellos, la cola. Corrección: botón "Cambiar token", que borra solo el token, con su prueba de widget.
+  - **Por qué las pruebas no lo vieron:** la fuente de ubicación no tenía prueba, porque requiere el plugin nativo, y la prueba de "no autorizado" no comprobaba cómo salir de ese estado.
+- **Regla añadida a CLAUDE.md:** "(AUD-014) Lo que una prueba simula con un doble (mapa, WebGL, workers, ubicación, almacenamiento seguro, servicios de terceros) se verifica en el navegador o el dispositivo real con el sistema levantado antes de cerrar el change: consola o logs sin errores, la función visible y una salida de cada estado de error."
 - **¿Automatizada?:** no; queda en la verificación manual de cada change con interfaz (tarea de escenarios manuales), revisando la consola.
 
 ---

@@ -1,0 +1,28 @@
+name: fleet_mobile
+description: "Offline-first driver app that captures positions and syncs them in batches."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  drift: 2.35.4
+  drift_flutter: 0.3.1
+  flutter_riverpod: 3.5.0
+  geolocator: 14.1.2
+  flutter_secure_storage: 11.2.0
+  http: 1.6.0
+  uuid: 4.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  drift_dev: 2.35.3
+  build_runner: 2.17.1
+  flutter_lints: 6.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,4 @@
+source "https://rubygems.org"
+
+# Exact version: the release pipeline must not change with a gem update.
+gem "fastlane", "2.242.0"
