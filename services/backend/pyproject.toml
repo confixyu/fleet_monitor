@@ -1,0 +1,164 @@
+[project]
+name = "fleet"
+version = "0.1.0"
+description = "Fleet Monitor backend: ingestion, processor, fleet_api and agent (one project, four processes)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    # HTTP (ADR-002)
+    "fastapi>=0.165.2,<0.166",
+    "uvicorn>=0.55.0,<0.56",
+    # Validation (interfaces) and settings (fleet.shared.config)
+    "pydantic>=2.14.4,<3",
+    "pydantic-settings>=2.16.4,<3",
+    # Event bus (ADR-003)
+    "aiokafka>=0.15.0,<0.16",
+    # Database driver for the services (ADR-004)
+    "asyncpg>=0.32.0,<0.33",
+    # agent -> fleet-api HTTP client
+    "httpx>=0.29.0,<0.30",
+    # Security (ADR-017): EdDSA JWT and Argon2id
+    "pyjwt[crypto]>=2.15.1,<3",
+    "argon2-cffi>=25.1.0,<26",
+    # Agent (ADR-007, ADR-008): only imported from agent/infrastructure
+    "langgraph>=1.2.25,<2",
+    "langgraph-checkpoint-postgres>=3.2.1,<4",
+    "psycopg[binary]>=3.3.9,<4",
+    "langchain-anthropic>=1.9.0,<2",
+]
+
+[dependency-groups]
+# Migrations only (ADR-004): never imported by the services
+migrate = [
+    "alembic>=1.20.1,<2",
+    "sqlalchemy>=2.1.10,<3",
+]
+dev = [
+    "pytest>=9.2.0,<10",
+    "pytest-asyncio>=1.5.0,<2",
+    "testcontainers>=4.15.0,<5",
+    "ruff>=0.17.6,<0.18",
+    "mypy>=2.4.1,<3",
+    "asyncpg-stubs>=0.32.0,<0.33",
+    "import-linter>=2.17,<3",
+    "jsonschema>=4.26.0,<5",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+default-groups = ["dev", "migrate"]
+
+# ---------------------------------------------------------------------------
+# Ruff: format + lint (services/backend/CLAUDE.md)
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I",  # pycodestyle, pyflakes, isort
+    "S",                 # security (bandit)
+    "B",                 # bugbear
+    "UP",                # pyupgrade
+    "SIM",               # simplify
+    "DTZ",               # naive datetimes
+    "ASYNC",             # blocking calls in async code
+    "C90",               # cyclomatic complexity
+    "PLR0913",           # too many arguments
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 5
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is the point of a test
+
+# ---------------------------------------------------------------------------
+# Mypy
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "src"
+packages = ["fleet"]
+
+# ---------------------------------------------------------------------------
+# Pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--strict-markers"
+markers = [
+    "unit: fast tests without I/O",
+    "integration: real Kafka and TimescaleDB (testcontainers)",
+    "evals: agent evals against the configured real model",
+]
+
+# ---------------------------------------------------------------------------
+# Import Linter: architecture rules (CLAUDE.md, ADR-007, ADR-008, ADR-018)
+# ---------------------------------------------------------------------------
+[tool.importlinter]
+root_packages = ["fleet"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Modules are independent: they only share fleet.shared"
+type = "independence"
+modules = ["fleet.ingestion", "fleet.processor", "fleet.fleet_api", "fleet.agent"]
+
+[[tool.importlinter.contracts]]
+name = "Clean Architecture layers in every module"
+type = "layers"
+containers = ["fleet.ingestion", "fleet.processor", "fleet.fleet_api", "fleet.agent"]
+layers = [
+    "bootstrap",
+    "interfaces | infrastructure",
+    "application",
+    "domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "domain and application are framework-free"
+type = "forbidden"
+source_modules = [
+    "fleet.ingestion.domain", "fleet.ingestion.application",
+    "fleet.processor.domain", "fleet.processor.application",
+    "fleet.fleet_api.domain", "fleet.fleet_api.application",
+    "fleet.agent.domain", "fleet.agent.application",
+]
+forbidden_modules = [
+    "fastapi", "starlette", "uvicorn", "pydantic", "pydantic_settings",
+    "aiokafka", "asyncpg", "psycopg", "psycopg_pool", "sqlalchemy", "alembic", "httpx",
+    "jwt", "argon2", "langgraph", "langchain_core", "langchain_anthropic", "anthropic",
+]
+
+[[tool.importlinter.contracts]]
+name = "LangGraph only in agent/infrastructure/agent_runtime (ADR-007)"
+type = "forbidden"
+# Add every new module or agent infrastructure package here.
+source_modules = [
+    "fleet.shared", "fleet.ingestion", "fleet.processor", "fleet.fleet_api",
+    "fleet.agent.domain", "fleet.agent.application", "fleet.agent.interfaces",
+    "fleet.agent.infrastructure.llm",
+]
+forbidden_modules = ["langgraph"]
+
+[[tool.importlinter.contracts]]
+name = "LLM provider SDKs only in agent/infrastructure/llm (ADR-008)"
+type = "forbidden"
+# Add every new module or agent infrastructure package here.
+source_modules = [
+    "fleet.shared", "fleet.ingestion", "fleet.processor", "fleet.fleet_api",
+    "fleet.agent.domain", "fleet.agent.application", "fleet.agent.interfaces",
+    "fleet.agent.infrastructure.agent_runtime",
+]
+forbidden_modules = ["anthropic", "langchain_anthropic"]

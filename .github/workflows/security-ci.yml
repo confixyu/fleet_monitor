@@ -1,0 +1,39 @@
+name: security-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1" # semanal: vulnerabilidades nuevas en dependencias ya existentes
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secretos en el historial (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 \
+            detect --source /repo --redact --exit-code 1
+
+  dependencies:
+    name: Vulnerabilidades y configuración (trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: trivy (dependencias Python, npm, Dart, Dockerfiles y compose)
+        # Terraform lo valida checkov en infra-ci; se excluye aquí para no duplicar reglas
+        run: |
+          docker run --rm -v "$PWD:/repo" aquasec/trivy:0.58.1 fs /repo \
+            --scanners vuln,secret,misconfig \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --skip-dirs /repo/infra/terraform \
+            --exit-code 1

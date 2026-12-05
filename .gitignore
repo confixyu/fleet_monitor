@@ -1,0 +1,44 @@
+# Entorno y secretos
+.env
+secrets/
+*.pem
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+
+# Node
+node_modules/
+dist/
+
+# Flutter
+apps/mobile/.dart_tool/
+apps/mobile/build/
+apps/mobile/ios/Pods/
+apps/mobile/android/.gradle/
+apps/mobile/android/key.properties
+*.jks
+*.keystore
+
+# Terraform
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+
+# k6
+tools/load/results/
+
+# Claude Code (configuración personal, no compartida)
+.claude/settings.local.json
+
+# Sistema
+.DS_Store

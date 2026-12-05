@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://fleet-monitor.example/contracts/alert.v1.schema.json",
+  "title": "Alert v1 (tópico alerts.v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "alert_id",
+    "schema_version",
+    "alert_type",
+    "severity",
+    "vehicle_id",
+    "plate",
+    "zone",
+    "stop_id",
+    "stop_started_at",
+    "triggered_at",
+    "message"
+  ],
+  "properties": {
+    "alert_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "alert_type": {
+      "type": "string",
+      "enum": [
+        "PROLONGED_STOP_IN_CRITICAL_ZONE"
+      ]
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "critical",
+        "warning",
+        "info"
+      ]
+    },
+    "vehicle_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "plate": {
+      "type": "string",
+      "maxLength": 20
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "zone_type"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "zone_type": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "restricted",
+            "depot"
+          ]
+        }
+      }
+    },
+    "stop_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "stop_started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "triggered_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "Generado por el servidor a partir de datos estructurados."
+    }
+  }
+}

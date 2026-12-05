@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://fleet-monitor.example/contracts/telemetry-batch.v1.schema.json",
+  "title": "TelemetryBatch v1",
+  "description": "Lote enviado por un dispositivo a POST /v1/telemetry/batches. No contiene vehicle_id: el vehículo se toma del token (ADR-017).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "batch_id",
+    "device_sent_at",
+    "points"
+  ],
+  "properties": {
+    "batch_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador del lote; se repite en Idempotency-Key."
+    },
+    "device_sent_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Hora del dispositivo al enviar (para estimar el desfase de reloj)."
+    },
+    "points": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/definitions/point"
+      }
+    }
+  },
+  "definitions": {
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "recorded_at",
+        "lat",
+        "lon"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUIDv7 generado en el dispositivo; clave de idempotencia."
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Hora del evento (reloj del dispositivo)."
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "accuracy_m": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "speed_kmh": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300
+        },
+        "heading_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360
+        },
+        "battery_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    }
+  }
+}

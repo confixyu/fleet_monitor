@@ -1,0 +1,204 @@
+asyncapi: 3.0.0
+info:
+  title: Fleet Monitor - eventos
+  version: 1.0.0
+  description: |
+    Catálogo de tópicos de Kafka del MVP. Fuente de verdad de los mensajes (ADR-012).
+    Semántica: at-least-once con consumidores idempotentes. Clave de partición: vehicle_id.
+
+defaultContentType: application/json
+
+servers:
+  local:
+    host: localhost:29092
+    protocol: kafka
+    description: Kafka local (Docker Compose, PLAINTEXT, solo 127.0.0.1)
+  aws:
+    host: "{bootstrap}"
+    protocol: kafka-secure
+    description: Amazon MSK con TLS y autenticación IAM (SASL OAUTHBEARER), ver infra/terraform
+    variables:
+      bootstrap:
+        description: Salida msk_bootstrap_brokers_iam de Terraform
+
+channels:
+  telemetryRaw:
+    address: telemetry.raw.v1
+    description: Puntos aceptados por ingestion.
+    messages:
+      telemetryPoint:
+        $ref: "#/components/messages/TelemetryPoint"
+    bindings:
+      kafka:
+        topic: telemetry.raw.v1
+        partitions: 12
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 604800000
+        bindingVersion: "0.5.0"
+
+  telemetryDlq:
+    address: telemetry.raw.dlq.v1
+    description: |
+      Mensajes que el processor no pudo deserializar o validar. El valor son los bytes originales.
+      Headers - error.stage, error.reason, original.partition, original.offset.
+    messages:
+      deadLetter:
+        $ref: "#/components/messages/DeadLetter"
+    bindings:
+      kafka:
+        topic: telemetry.raw.dlq.v1
+        partitions: 3
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 1209600000
+        bindingVersion: "0.5.0"
+
+  vehicleStateChanged:
+    address: vehicle.state-changed.v1
+    description: Cambios del estado actual de un vehículo (posición, estado o zona).
+    messages:
+      vehicleStateChanged:
+        $ref: "#/components/messages/VehicleStateChanged"
+    bindings:
+      kafka:
+        topic: vehicle.state-changed.v1
+        partitions: 12
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 259200000
+        bindingVersion: "0.5.0"
+
+  alerts:
+    address: alerts.v1
+    description: Alertas generadas por el processor.
+    messages:
+      alert:
+        $ref: "#/components/messages/Alert"
+    bindings:
+      kafka:
+        topic: alerts.v1
+        partitions: 6
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 2592000000
+        bindingVersion: "0.5.0"
+
+operations:
+  ingestionPublishesTelemetry:
+    action: send
+    summary: ingestion publica cada punto aceptado (acks=all, productor idempotente).
+    channel:
+      $ref: "#/channels/telemetryRaw"
+  processorConsumesTelemetry:
+    action: receive
+    summary: processor consume (grupo processor, earliest) y confirma offsets solo tras persistir.
+    channel:
+      $ref: "#/channels/telemetryRaw"
+  processorPublishesDeadLetters:
+    action: send
+    channel:
+      $ref: "#/channels/telemetryDlq"
+  processorPublishesStateChanges:
+    action: send
+    channel:
+      $ref: "#/channels/vehicleStateChanged"
+  processorPublishesAlerts:
+    action: send
+    channel:
+      $ref: "#/channels/alerts"
+  fleetApiConsumesStateChanges:
+    action: receive
+    summary: fleet-api (un grupo por instancia, latest) agrega por segundo y reenvía por SSE.
+    channel:
+      $ref: "#/channels/vehicleStateChanged"
+  fleetApiConsumesAlerts:
+    action: receive
+    channel:
+      $ref: "#/channels/alerts"
+
+components:
+  messageTraits:
+    commonHeaders:
+      headers:
+        type: object
+        properties:
+          traceparent:
+            type: string
+            description: Contexto de traza W3C (ADR-014).
+          content-type:
+            type: string
+            const: application/json
+
+  messages:
+    TelemetryPoint:
+      name: TelemetryPoint
+      title: Punto de telemetría v1
+      traits:
+        - $ref: "#/components/messageTraits/commonHeaders"
+      payload:
+        schemaFormat: application/schema+json;version=draft-07
+        schema:
+          $ref: "./telemetry-point.v1.schema.json"
+      bindings:
+        kafka:
+          key:
+            type: string
+            format: uuid
+            description: vehicle_id
+          bindingVersion: "0.5.0"
+
+    VehicleStateChanged:
+      name: VehicleStateChanged
+      title: Cambio de estado de vehículo v1
+      traits:
+        - $ref: "#/components/messageTraits/commonHeaders"
+      payload:
+        schemaFormat: application/schema+json;version=draft-07
+        schema:
+          $ref: "./vehicle-state-changed.v1.schema.json"
+      bindings:
+        kafka:
+          key:
+            type: string
+            format: uuid
+            description: vehicle_id
+          bindingVersion: "0.5.0"
+
+    Alert:
+      name: Alert
+      title: Alerta v1
+      traits:
+        - $ref: "#/components/messageTraits/commonHeaders"
+      payload:
+        schemaFormat: application/schema+json;version=draft-07
+        schema:
+          $ref: "./alert.v1.schema.json"
+      bindings:
+        kafka:
+          key:
+            type: string
+            format: uuid
+            description: vehicle_id
+          bindingVersion: "0.5.0"
+
+    DeadLetter:
+      name: DeadLetter
+      title: Mensaje en la DLQ
+      contentType: application/octet-stream
+      headers:
+        type: object
+        required: [error.stage, error.reason]
+        properties:
+          error.stage:
+            type: string
+            enum: [deserialize, validate, process]
+          error.reason:
+            type: string
+          original.partition:
+            type: string
+          original.offset:
+            type: string
+      payload:
+        type: string
+        format: binary

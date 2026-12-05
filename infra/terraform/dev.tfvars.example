@@ -1,0 +1,3 @@
+# Copia a dev.tfvars para un despliegue real (hoy solo se ejecuta validate, ADR-015).
+certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/<id>"
+image_tag       = "<sha-del-commit>"

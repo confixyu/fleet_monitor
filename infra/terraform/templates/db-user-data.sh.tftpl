@@ -1,0 +1,30 @@
+#!/bin/bash
+# Arranque de la instancia de base de datos: Docker + TimescaleDB/PostGIS sobre un volumen EBS dedicado.
+set -euo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+
+# Esperar a que se adjunte el volumen de datos
+while [ ! -e /dev/sdf ]; do sleep 5; done
+if ! blkid /dev/sdf; then
+  mkfs -t xfs /dev/sdf
+fi
+mkdir -p /data
+mount /dev/sdf /data
+grep -q "/data " /etc/fstab || echo "/dev/sdf /data xfs defaults,nofail 0 2" >> /etc/fstab
+
+# La imagen timescaledb-ha corre como el usuario postgres (verificar UID de la imagen)
+mkdir -p /data/pgdata
+chown 1000:1000 /data/pgdata
+
+# La contraseña se lee de Secrets Manager en tiempo de arranque; nunca está en el user_data
+DB_PASSWORD=$(aws secretsmanager get-secret-value --region "${region}" --secret-id "${secret_arn}" --query SecretString --output text)
+
+docker run -d --name timescaledb --restart unless-stopped \
+  -p 5432:5432 \
+  -v /data/pgdata:/home/postgres/pgdata/data \
+  -e POSTGRES_USER="${db_user}" \
+  -e POSTGRES_DB="${db_name}" \
+  -e POSTGRES_PASSWORD="$DB_PASSWORD" \
+  "${image}"
