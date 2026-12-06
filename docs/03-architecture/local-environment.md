@@ -8,7 +8,6 @@
 |---|---|---|---|---|
 | `kafka` | `apache/kafka` (versión fijada), modo KRaft, 1 nodo | — por defecto; `127.0.0.1:29092` solo con `make up-debug` ⚠️ | — | — |
 | `kafka-init` | `apache/kafka` (misma) | — | `kafka` | Crea los tópicos con particiones y retención ([data-model.md](../05-data/data-model.md#4-tópicos-de-kafka)) y termina |
-| `kafka-ui` | UI web de Kafka (versión fijada) | `127.0.0.1:8081` | `kafka` | — (perfil `debug`) |
 | `db` | TimescaleDB con PostGIS (versión fijada) | `127.0.0.1:5432` | — | `POSTGRES_*` (superusuario solo para migrar) |
 | `db-migrate` | Imagen del backend | — | `db` | Aplica las migraciones de Alembic con SQL explícito (`infra/db/migrations/`, ADR-004) y las semillas; crea los roles por servicio; termina |
 | `ingestion` | Imagen del backend, `python -m fleet.ingestion` | `0.0.0.0:8001` ⚠️ | `kafka-init` | Clave **pública** de dispositivos, `KAFKA_*`, límites |
@@ -78,7 +77,7 @@ Puertos del anfitrión configurables con `INGESTION_PUBLISH_PORT`, `DB_PUBLISH_P
 |---|---|---|
 | (por defecto) | Sistema completo | `make up` |
 | `load` | `k6`, `verify-load` | `make load`, `make verify-load` |
-| `debug` | `kafka-ui` | Inspeccionar tópicos y la DLQ |
+| `debug` (`make up-debug`, `docker-compose.debug.yml`) | Listener de Kafka sin autenticación en `127.0.0.1:29092` | Inspeccionar tópicos y la DLQ con herramientas del host; `make up` lo cierra |
 | `observability` | Prometheus, Grafana | Could (ADR-014) |
 
 ## 7. Conectar la app móvil

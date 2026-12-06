@@ -16,18 +16,20 @@ Pipeline de telemetría de alta concurrencia (Kafka → TimescaleDB), agente de 
 ```mermaid
 flowchart LR
   APP["App conductor<br/>Flutter + SQLite"] -->|"HTTPS lotes + JWT"| ING["ingestion"]
-  K6["k6<br/>simulador / carga / caos"] -->|"HTTPS lotes + JWT"| ING
-  ING -->|"telemetry.raw.v1"| K[("Kafka")]
+  K6["k6<br/>simulador / carga"] -->|"HTTPS lotes + JWT"| ING
+  ING -->|"telemetry.raw.v1"| K[("kafka")]
   K --> PROC["processor<br/>(core: Fleet Tracking)"]
-  PROC --> DB[("PostgreSQL<br/>TimescaleDB + PostGIS")]
+  PROC --> DB[("db<br/>PostgreSQL + TimescaleDB + PostGIS")]
   PROC -->|"vehicle.state-changed.v1<br/>alerts.v1"| K
   K --> API["fleet-api<br/>REST + SSE"]
   API --> DB
-  WEB["Dashboard<br/>React + TS"] -->|"SSE / REST"| API
-  WEB -->|"chat"| AG["agent<br/>LangGraph"]
+  WEB["dashboard<br/>nginx + React + TS"] -->|"/v1/* REST + SSE"| API
+  WEB -->|"/v1/chat"| AG["agent<br/>LangGraph"]
   AG -->|"circuit breaker"| API
-  AG -->|"circuit breaker"| LLM[["Claude<br/>(intercambiable)"]]
+  AG -->|"circuit breaker"| LLM[["OpenAI<br/>(intercambiable, ADR-019)"]]
 ```
+
+Servicios de [`infra/docker-compose.yml`](infra/docker-compose.yml): `ingestion`, `processor`, `fleet-api` y `agent` (el mismo proyecto Python, 4 procesos), `dashboard` (nginx que sirve la SPA y hace de proxy hacia `fleet-api` y `agent`), `kafka`, `db` y `k6` (perfil `load`). `kafka-init` y `db-migrate` son tareas de un solo uso: crean los tópicos y aplican las migraciones. El modelo de lenguaje se elige solo por configuración (`LLM_PROVIDER`, `LLM_MODEL`); OpenAI es el proveedor principal y Anthropic está soportado ([ADR-019](docs/02-adr/ADR-019-openai-como-proveedor-llm-principal.md)).
 
 ## 2. Ejecución local
 
@@ -37,53 +39,100 @@ flowchart LR
 |---|---|
 | Docker con Compose v2 (4 CPU, 6–8 GB de RAM asignados) | Ejecutar todo el sistema |
 | `make`, `openssl` | Comandos y generación de claves |
-| `uv`, `pnpm`, Flutter | Solo para desarrollar (backend, dashboard, móvil) |
-| OpenSpec CLI 2.3 (`npm install -g @fission-ai/openspec@2.3.0`, Node ≥ 22.20) | Desarrollo guiado por specs |
-| `k6` | Opcional: también corre en contenedor |
+| `uv` y Python | `make device-token`, `make load-tokens`, y desarrollo del backend |
+| `python3` | `make verify-load` (solo biblioteca estándar) |
+| Una clave de API de OpenAI y un ID de modelo con *tool calling* vigente | Agente de IA (el ID se toma de la documentación del proveedor) |
+| `pnpm`, Flutter | Solo para desarrollar el dashboard y la app móvil |
+| OpenSpec CLI 2.3 (`npm install -g @fission-ai/openspec@2.3.0`, Node ≥ 22.20) | `make check` incluye `spec-check` |
+| Terraform, `tflint`, `checkov` | Solo para `make iac-check` |
 
-### Levantar el sistema
+### Paso a paso
 
 ```bash
-cp .env.example .env
-#   Completar: ANTHROPIC_API_KEY, SEED_OPERATOR_PASSWORD
-#   Para la demo: STOP_ALERT_MINUTES=2
-make keys          # dos pares Ed25519 (dispositivos y sesiones) en secrets/, ignorado por git
-make up            # Kafka, PostgreSQL, migraciones, 4 servicios y dashboard
-make ps            # todos los servicios en "healthy"
+make keys                  # dos pares Ed25519 (dispositivos y sesiones) en secrets/, ignorado por git
+cp .env.example .env       # nunca se sube al repositorio
 ```
+
+Edita `.env` y completa al menos:
+
+| Variable | Valor |
+|---|---|
+| `SEED_OPERATOR_PASSWORD` | Una contraseña larga para el operador semilla |
+| `OPENAI_API_KEY` | Tu clave de OpenAI (solo llega al contenedor `agent`) |
+| `LLM_MODEL` | ID de un modelo con *tool calling*, según la documentación del proveedor |
+
+Para la demo de alertas, pon también `STOP_ALERT_MINUTES=2` (por defecto son 20 minutos de detención en zona crítica antes de alertar).
+
+```bash
+make up                    # genera las contraseñas de la base de datos en secrets/, construye y levanta todo (espera a "healthy")
+make ps                    # todos los servicios en "healthy"; kafka-init y db-migrate terminan con código 0
+```
+
+Abre **http://localhost:8080** e inicia sesión con `SEED_OPERATOR_EMAIL` (por defecto `operador@example.com`) y `SEED_OPERATOR_PASSWORD`. El mapa muestra los 500 vehículos semilla (`SEED_VEHICLES`), en gris (`offline`) hasta que reciban datos.
 
 | URL / puerto | Servicio |
 |---|---|
 | http://localhost:8080 | Dashboard (login con el operador semilla de `.env`) |
 | http://localhost:8001 | Ingesta de telemetría (app móvil y k6) |
-| 127.0.0.1:8081 | UI de Kafka (`--profile debug`) |
+| 127.0.0.1:29092 | Listener de Kafka sin autenticación (solo con `make up-debug`, para depurar) |
 
-### Carga, caos y verificación
+Todos los puertos se publican solo en `127.0.0.1` (salvo `INGESTION_BIND`, para un teléfono físico).
+
+### Carga y verificación
 
 ```bash
-make load              # k6: cientos de vehículos, 10 % duplicados, 5 % errores; falla si no cumple umbrales
-make verify-load       # verifica en la base de datos: cero pérdidas, cero duplicados, DLQ esperada
-./tools/chaos/run.sh   # carga + caída de servicios + verificación
+make load-tokens           # un token por dispositivo semilla -> secrets/k6-device-tokens.json (1 día de validez)
+make load                  # k6 (perfil load): 200 vehículos, 5 min, 10 % de duplicados y 5 % de errores; falla si no cumple los umbrales
+make verify-load           # compara el resumen de k6 con la base de datos (rol de solo lectura verify_ro)
 ```
 
-### Calidad (lo mismo que ejecuta la CI)
+Con la carga por defecto, los vehículos pasan a verde en el mapa y, como `STOPPED_SHARE=0.1`, el 10 % se detiene en zonas críticas; con `STOP_ALERT_MINUTES=2` aparece una alerta por vehículo detenido a partir del minuto 2, sin recargar la página. Parámetros del simulador: [`tools/load/README.md`](tools/load/README.md).
 
-```bash
-make check             # backend: ruff, mypy --strict, import-linter, pytest
-make dashboard-test    # ESLint, tsc, Vitest
-make mobile-test       # dart format, flutter analyze, flutter test
-make iac-check         # terraform fmt/validate, tflint, checkov
-make evals             # evals del agente con el modelo real
+El panel de chat del dashboard consulta al `agent` (herramientas de solo lectura sobre `fleet-api`, con *circuit breaker* hacia la API y hacia el LLM); necesita `OPENAI_API_KEY` y `LLM_MODEL`, y sin ellos el chat responde `assistant_unavailable` mientras el mapa sigue en vivo. Verificado en el navegador con el modelo real: la pregunta "¿Qué vehículos llevan detenidos más de 20 minutos en zonas críticas?" devolvió exactamente las 20 placas de la base de datos, y un nombre de zona con instrucciones inyectadas se trató como dato ([verificación de `operational-agent`](openspec/changes/archive/2026-12-05-operational-agent/verification.md)).
+
+`make verify-load` termina con código 0 solo si todo cuadra. Salida de una corrida por defecto (10.218 puntos aceptados por la ingesta):
+
+```
+check                               expected       got  result
+processor lag                              0         0  ok
+rows since run start                   10218     10218  ok
+stops with more than one alert             0         0  ok
+5xx responses                              0         0  ok
 ```
 
-### App móvil
+En esa corrida: 5.998 peticiones (5.109 válidas, 608 duplicadas y 281 con error, cada una con su `4xx` esperado), p95 de las válidas de 7,9 ms (umbral de 300 ms) y 0 respuestas `5xx` ([verificación](openspec/changes/archive/2026-12-05-load-and-chaos/verification.md)). Si se altera el resumen para esperar un punto más, `verify-load` informa la diferencia y sale con código 1.
+
+### App móvil (emulador)
+
+Con el sistema levantado y un emulador de Android abierto. Los identificadores del dispositivo y su vehículo son UUID de los datos semilla; por ejemplo, los del vehículo con placa `SIM-0500`:
 
 ```bash
-make device-token DEVICE=<id-semilla> VEHICLE=<id-semilla>   # se habilita con el change `walking-skeleton`; hasta entonces avisa y sale con error
+docker compose -f infra/docker-compose.yml exec -T -e PGPASSWORD="$(cat secrets/verify_ro_password)" db \
+  psql -h 127.0.0.1 -U verify_ro -d fleet -A -t \
+  -c "SELECT d.id, v.id FROM fleet.devices d JOIN fleet.vehicles v ON v.id = d.vehicle_id WHERE v.plate = 'SIM-0500'"
+make device-token DEVICE=<id del dispositivo> VEHICLE=<id del vehículo>   # imprime el token
 cd apps/mobile && flutter run --flavor dev --dart-define=INGESTION_URL=http://10.0.2.2:8001
 ```
 
-URL según emulador o dispositivo físico: [local-environment.md §7](docs/03-architecture/local-environment.md#7-conectar-la-app-móvil).
+En la app, "Configurar dispositivo" permite pegar el token. La app captura posiciones en una cola SQLite, las envía por lotes y muestra los pendientes; sin red conserva la cola y sincroniza al volver. Si el token es inválido, avisa y ofrece "Cambiar token" sin perder los puntos. URL según emulador o dispositivo físico: [local-environment.md §7](docs/03-architecture/local-environment.md#7-conectar-la-app-móvil). Escenario verificado en emulador (12 posiciones sin red, 13 `event_id` distintos en la base, 0 pendientes tras sincronizar): [verificación de `mobile-app`](openspec/changes/archive/2026-12-05-mobile-app/verification.md).
+
+### CI/CD móvil
+
+Dos workflows de GitHub Actions y Fastlane ([docs/07-mobile/mobile-cicd.md](docs/07-mobile/mobile-cicd.md)):
+
+- [`mobile-ci`](.github/workflows/mobile-ci.yml): en cada pull request que toca `apps/mobile/` o `contracts/`, ejecuta `make mobile-test` y compila el APK del flavor `dev`.
+- [`mobile-release`](.github/workflows/mobile-release.yml): con una etiqueta `mobile-v*` o manualmente (`workflow_dispatch`), y detrás de la aprobación del entorno `mobile-release`, ejecuta Fastlane. Los *lanes* son `android beta` (AAB `prod` firmado y ofuscado, subido a la pista interna de Google Play) y `android artifact` (el mismo AAB, como artefacto de la CI). iOS queda fuera del alcance.
+- La ejecución real de estos workflows en GitHub no se ha observado; en local se verificó la sintaxis (`actionlint`), la lista de *lanes* y la compilación del APK `dev`.
+
+### Calidad
+
+```bash
+make check             # backend: ruff, mypy --strict, import-linter, pytest, y spec-check (openspec validate + doctor)
+make test-integration  # pruebas contra Kafka y TimescaleDB reales (testcontainers)
+make dashboard-test    # ESLint, tsc, Vitest
+make mobile-test       # dart format, flutter analyze, flutter test
+make evals             # evals del agente con el modelo real configurado
+```
 
 ### Apagar
 
@@ -94,7 +143,7 @@ make clean         # elimina volúmenes (pide confirmación)
 
 ## 3. Infraestructura como código (IaC)
 
-Terraform para AWS en [`infra/terraform/`](infra/terraform/README.md). **Se valida en CI en cada cambio y no se despliega** (ADR-015): la ejecución del MVP es local.
+Terraform para AWS en [`infra/terraform/`](infra/terraform/README.md). **Se valida (`make iac-check` y el workflow `infra-ci`) y no se despliega** (ADR-015): el sistema se ejecuta solo en local con Docker Compose.
 
 | Componente | AWS | Nota |
 |---|---|---|
@@ -116,7 +165,7 @@ tflint --init && tflint
 checkov -d . --framework terraform --compact --quiet --skip-download
 ```
 
-En CI: [`.github/workflows/infra-ci.yml`](.github/workflows/infra-ci.yml). Último análisis con `checkov`: **223 controles aprobados, 0 fallos**, 16 omisiones justificadas en el código.
+En CI: [`.github/workflows/infra-ci.yml`](.github/workflows/infra-ci.yml). Cada omisión de `checkov` lleva su justificación escrita junto al recurso y resumida en el [README de Terraform](infra/terraform/README.md).
 
 ### Desplegar (documentado, no ejecutado)
 
@@ -134,7 +183,7 @@ Lo que queda solo documentado (S3 + CloudFront, WAF, autoescalado, observabilida
 
 ## 4. Auditoría de IA
 
-> El proyecto se diseña y construye con un asistente agéntico (Claude, y Claude Code como IDE). El criterio aplicado no es "aceptar o rechazar" lo que propone la IA, sino **someterlo a estándares explícitos** (OWASP, Clean Architecture, DDD, SOLID, la guía de TimescaleDB, cálculos de capacidad) y convertir cada hallazgo en una **regla en `CLAUDE.md`** y, cuando es posible, en una **verificación automática**. Registro completo en [`docs/ai-audit/LOG.md`](docs/ai-audit/LOG.md).
+> El proyecto se diseña y construye con un asistente agéntico (Claude Code). El criterio aplicado no es "aceptar o rechazar" lo que propone la IA, sino **someterlo a estándares explícitos** (OWASP, Clean Architecture, DDD, SOLID, la guía de TimescaleDB, cálculos de capacidad) y convertir cada hallazgo en una **regla en `CLAUDE.md`** y, cuando es posible, en una **verificación automática**. Registro completo en [`docs/ai-audit/LOG.md`](docs/ai-audit/LOG.md).
 
 ### Caso 1 (seguridad): API key estática compartida → JWT por dispositivo (AUD-003)
 
@@ -166,6 +215,36 @@ Lo que queda solo documentado (S3 + CloudFront, WAF, autoescalado, observabilida
 | **Refactor forzado** | *Chunks* de 6 h con el cálculo documentado; compresión a los 7 días (más que la ventana offline de 24 h, para que los datos tardíos no caigan en *chunks* comprimidos); solo `telemetry_points` es hypertable (el estado actual, las alertas y los datos maestros son tablas normales) ([ADR-004](docs/02-adr/ADR-004-persistencia-timescaledb-postgis.md)). |
 | **Cómo se verifica** | Regla en `CLAUDE.md` ("toda cifra de dimensionamiento se justifica con un cálculo escrito"); `streaming-resilience-reviewer` la audita. |
 
+### Caso 4 (resiliencia): una corrección que descartaba mensajes de Kafka (AUD-012)
+
+| | |
+|---|---|
+| **Qué propuso la IA** | Para que el *processor* no saliera del grupo de consumo durante una caída de la base de datos, pausó las particiones **una sola vez** y siguió llamando a `getmany(timeout_ms=0)`, descartando lo que devolviera. |
+| **Por qué es deficiente** | Tras un rebalanceo durante la caída (otro procesador se une o se reinicia), el cliente entrega las particiones reasignadas sin pausar. `getmany` leía esos mensajes, los descartaba y avanzaba la posición; al volver la base de datos, el siguiente *commit* confirmaba un offset posterior y esos mensajes **no se persistían nunca**. La corrección de un problema de disponibilidad creaba una pérdida de datos, contraria a "commit solo después de persistir". |
+| **Criterio aplicado** | Revisión con el subagente `streaming-resilience-reviewer`, que verificó el mecanismo en el código instalado de la librería en lugar de fiarse de la descripción. |
+| **Refactor forzado** | Antes de cada lectura de la espera se vuelven a pausar las particiones asignadas que no lo estén; si llegan mensajes de todos modos, se hace `seek` al primer offset recibido; al recuperarse solo se reanudan las particiones pausadas que sigan asignadas. |
+| **Cómo se verifica** | Pruebas de rebalanceo durante la caída: una unitaria (cambio de asignación) y una de integración con un segundo consumidor que se une sin perder ninguno de los 30 mensajes; ambas fallan al revertir la corrección. Regla en `CLAUDE.md`: toda lectura de Kafka cuyo resultado no se procese se hace con las particiones pausadas o devolviendo la posición con `seek`. |
+
+### Caso 5 (dominio): invariante protegida en un camino y olvidada en otro (AUD-013)
+
+| | |
+|---|---|
+| **Qué propuso la IA** | Protegió la invariante I4 (solo los puntos en vivo generan alertas) en `VehicleTracking.apply`, el camino del consumo, pero el barrido periódico (*sweeper*) evaluaba las detenciones prolongadas sin esa guarda. Las pruebas de I4 solo ejercitaban `apply`. |
+| **Por qué es deficiente** | Un teléfono que se reconecta y sincroniza 40 minutos de una detención ocurrida horas antes deja la detención abierta sin alerta (los puntos son diferidos) y un `last_received_at` reciente. En el siguiente barrido, el vehículo era candidato y se emitía una alerta "en vivo" por una detención pasada, contra la spec de alertas ("Sin alertas por datos pasados"). Una regla de negocio vivía en un camino y no en el agregado. |
+| **Criterio aplicado** | DDD: las invariantes se protegen en el agregado por **todos** los caminos que lo modifican, y los caminos secundarios usan los mismos predicados. `architecture-guardian` recorrió esos caminos en `/review`. |
+| **Refactor forzado** | Un único método de dominio, `VehicleTracking.sweep`, reemplaza a las dos operaciones del barrido y solo alerta si el último punto aplicado fue en vivo, con el mismo predicado `is_live` que usa el consumo. |
+| **Cómo se verifica** | La prueba `test_a_deferred_sync_of_a_past_stop_in_a_critical_zone_raises_no_alert` falló con el código original y ahora pasa. Regla en `CLAUDE.md`: cada invariante se prueba por todos los caminos que la modifican. |
+
+### Caso 6 (verificación): integraciones dadas por buenas con pruebas simuladas (AUD-014)
+
+| | |
+|---|---|
+| **Qué propuso la IA** | En el dashboard, nginx con `Referrer-Policy: no-referrer` y MapLibre cargado desde el build de Vite sin ocuparse de su *web worker*; el mapa se probó solo con un adaptador falso y las tareas se marcaron hechas con todas las pruebas en verde. En la app móvil, ubicación con el proveedor *fused* de Google Play y un estado "no autorizado" sin salida. |
+| **Por qué es deficiente** | Con el sistema levantado, el mapa no servía: las teselas de OpenStreetMap respondían 403 (bloquea a los navegadores sin `Referer`) y los vehículos no se dibujaban ("Worker failed to load": Vite no emite el *worker* y nginx servía `.mjs` como `application/octet-stream`). En el emulador, rechazar el consentimiento "Location Accuracy" detenía la captura, y un token inválido solo se podía cambiar borrando los datos de la app y, con ellos, la cola de puntos. Las pruebas de la IA no podían verlo: simulaban justo lo que fallaba. |
+| **Criterio aplicado** | Lo que una prueba simula con un doble (mapa, WebGL, workers, ubicación, servicios de terceros) se verifica en el navegador o el dispositivo real con el sistema levantado, leyendo la consola o los logs. |
+| **Refactor forzado** | `strict-origin-when-cross-origin` en el documento (la API mantiene `no-referrer`); el *worker* se importa como asset con `?url` y se pasa a `setWorkerUrl`; nginx declara el tipo de `.mjs`; ubicación con `forceLocationManager: true`; botón "Cambiar token" que borra solo el token. |
+| **Cómo se verifica** | Escenarios manuales registrados en la [verificación de `operator-dashboard`](openspec/changes/archive/2026-12-05-operator-dashboard/verification.md) y la de [`mobile-app`](openspec/changes/archive/2026-12-05-mobile-app/verification.md) (mapa con teselas y vehículos que cambian de color; cola conservada tras el `401`); prueba de widget del cambio de token, vista fallar antes. Regla en `CLAUDE.md` (AUD-014). |
+
 ### Resumen de hallazgos
 
 | ID | Tipo | La IA propuso | Estándar aplicado | Detección |
@@ -176,9 +255,17 @@ Lo que queda solo documentado (S3 + CloudFront, WAF, autoescalado, observabilida
 | [AUD-004](docs/ai-audit/LOG.md#aud-004-tiempo-real-con-reenvío-11-de-eventos-al-navegador) | Escalabilidad / seguridad | SSE 1:1 sin agregación; token en la URL | Cálculo de capacidad; secretos fuera de URLs | Contraste con la capacidad |
 | [AUD-005](docs/ai-audit/LOG.md#aud-005-un-solo-par-de-claves-para-firmar-tokens-de-dispositivos-y-sesiones-de-operadores) | Seguridad | Un solo par de claves para todo | Mínimo privilegio, una clave por propósito | Revisión de secretos por contenedor |
 | [AUD-006](docs/ai-audit/LOG.md#aud-006-protección-contra-suplantación-de-vehículo-por-verificación-en-tiempo-de-ejecución-en-vez-de-por-diseño) | Seguridad / diseño | Verificar `vehicle_id` en tiempo de ejecución | Seguro por diseño (OWASP API1) | Revisión del contrato |
-| [AUD-007](docs/ai-audit/LOG.md#aud-007-detección-de-sin-señal-con-la-hora-del-evento) | Corrección de datos | "Sin señal" según el reloj del dispositivo | Hora del evento frente a hora de recepción (DDD: value objects distintos) | Revisión de consistencia |
+| [AUD-007](docs/ai-audit/LOG.md#aud-007-detección-de-sin-señal-con-la-hora-del-evento) | Corrección de datos | "Sin señal" según el reloj del dispositivo | Hora del evento frente a hora de recepción (value objects distintos) | Revisión de consistencia |
+| [AUD-008](docs/ai-audit/LOG.md#aud-008-reglas-obligatorias-configuradas-como-guía-opcional-de-openspec) | Proceso / herramientas | Reglas obligatorias como guía opcional de OpenSpec | Reglas obligatorias solo en `CLAUDE.md` y controles que se ejecutan | `architecture-guardian` |
+| [AUD-009](docs/ai-audit/LOG.md#aud-009-reglas-de-openspec-descartadas-en-silencio-por-yaml-sin-comillas) | Proceso / herramientas | Regla de OpenSpec con YAML sin comillas, descartada en silencio | Comprobar que la herramienta carga la configuración | `make spec-check` con `openspec doctor` |
+| [AUD-010](docs/ai-audit/LOG.md#aud-010-comentario-que-afirma-un-comportamiento-que-el-código-no-cumple) | Seguridad | Comentario "se autentica antes de leer" que el código no cumplía | B1: autenticar antes de leer el cuerpo; comentarios respaldados por pruebas | `security-reviewer`, pruebas de abuso |
+| [AUD-011](docs/ai-audit/LOG.md#aud-011-tareas-marcadas-como-hechas-sin-haber-visto-fallar-la-prueba-primero) | Proceso / pruebas | Tareas marcadas hechas sin ver fallar la prueba | Prueba primero; revertir la línea clave para demostrarla | Informe del implementador, `/review` |
+| [AUD-012](docs/ai-audit/LOG.md#aud-012-una-corrección-de-resiliencia-que-descartaba-mensajes-leídos-de-kafka) | Resiliencia | Pausa única de particiones que descartaba mensajes tras un rebalanceo | "Commit solo después de persistir"; pruebas de rebalanceo | `streaming-resilience-reviewer` |
+| [AUD-013](docs/ai-audit/LOG.md#aud-013-invariante-protegida-en-un-camino-del-agregado-y-olvidada-en-otro) | Dominio | Invariante I4 protegida en el consumo, no en el barrido | DDD: invariantes en el agregado por todos los caminos | `architecture-guardian`, prueba del barrido |
+| [AUD-014](docs/ai-audit/LOG.md#aud-014-integraciones-del-navegador-y-del-dispositivo-dadas-por-buenas-con-pruebas-que-las-simulan) | Verificación | Mapa y ubicación probados solo con dobles; fallaban en el navegador y el dispositivo | Verificar en entorno real lo que la prueba simula | Escenarios manuales con la consola |
+| [AUD-015](docs/ai-audit/LOG.md#aud-015-proxy-con-el-nombre-del-servicio-resuelto-una-sola-vez-al-arrancar) | Resiliencia | nginx resolvía el nombre del agente una vez al arrancar; tras recrearlo, el chat iba a otro contenedor | Resolver con el DNS de Docker en cada petición (`resolver` + variable) | Recrear el servicio de destino y comprobar la ruta |
 
-Durante la implementación con Claude Code, cada hallazgo de `/review` se registra con `/audit-entry` y se agrega a esta tabla.
+Cada hallazgo de `/review` se registra con `/audit-entry` y se agrega a esta tabla; los casos 4 a 6 salen de la implementación.
 
 ### Cómo se orquesta la IA (resumen)
 
@@ -193,12 +280,13 @@ Contexto escrito (`CLAUDE.md` por componente, ADRs, glosario, documentos de dise
 ├── openspec/               # desarrollo guiado por specs: config.yaml, specs/ y changes/
 ├── contracts/              # JSON Schema + AsyncAPI: fuente de verdad de los mensajes
 ├── services/backend/       # Python: ingestion, processor, fleet_api, agent (4 procesos)
-├── apps/dashboard/         # React + TypeScript
+├── apps/dashboard/         # React + TypeScript (+ nginx.conf)
 ├── apps/mobile/            # Flutter (+ fastlane/)
-├── tools/load/             # k6
+├── tools/load/             # k6: simulador, carga y verificación (verify.py)
+├── tests/system/           # comprobaciones del entorno local
 ├── infra/                  # docker-compose, migraciones, semillas, terraform/
 ├── docs/                   # documentación formal
-└── .github/workflows/      # CI: backend, dashboard, móvil, contratos, infraestructura, seguridad
+└── .github/workflows/      # CI: backend-ci, infra-ci, security-ci, mobile-ci, mobile-release
 ```
 
 ## 6. Documentación
