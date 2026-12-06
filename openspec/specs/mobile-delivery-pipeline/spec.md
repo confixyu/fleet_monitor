@@ -30,3 +30,10 @@ Si existen credenciales de Google Play, el release SHALL subir el AAB al track `
 #### Scenario: Release sin credenciales de tienda
 - **WHEN** se publica el tag `mobile-v1.0.0` sin `PLAY_SERVICE_ACCOUNT_JSON`
 - **THEN** la lane `android artifact` deja el AAB firmado como artefacto y los símbolos de depuración como artefacto privado
+
+### Requirement: Keystore obligatorio en CI
+El build de release SHALL fallar con un mensaje claro si se ejecuta en CI (`CI=true`) sin keystore de release; fuera de CI MAY firmar con la clave de depuración para pruebas locales (control M5).
+
+#### Scenario: Release en CI sin keystore
+- **WHEN** se compila el release con `CI=true` y sin `ANDROID_KEYSTORE_PATH`
+- **THEN** el build falla indicando que falta el keystore, y no se genera un AAB firmado con la clave de depuración

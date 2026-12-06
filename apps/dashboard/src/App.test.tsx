@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { App } from "./App";
 import { FakeEventSource } from "./realtime/fakeEventSource";
@@ -10,6 +10,9 @@ const operator = { id: "1", email: "op@example.com", role: "operator" };
 
 function setup() {
   let loggedIn = false;
+  const expireSession = () => {
+    loggedIn = false;
+  };
   const fetchMock = vi.fn(async (url: string) => {
     if (url === "/v1/auth/login") {
       loggedIn = true;
@@ -37,7 +40,7 @@ function setup() {
       <App createMapAdapter={() => Promise.resolve(adapter)} />
     </QueryClientProvider>,
   );
-  return { adapter, fetchMock };
+  return { adapter, fetchMock, expireSession };
 }
 
 describe("App", () => {
@@ -85,5 +88,19 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     await screen.findByRole("status");
     await vi.waitFor(() => expect(adapter.setVehicles).toHaveBeenCalled());
+  });
+
+  it("shows the login after the session is lost while the stream is open", async () => {
+    const { expireSession } = setup();
+    fireEvent.change(await screen.findByLabelText("Correo"), { target: { value: "a@b.c" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+    await screen.findByRole("status");
+    expireSession();
+    // Zero jitter: the reconnect (and its session check) fires right away.
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    act(() => FakeEventSource.last.failFatal());
+    expect(await screen.findByLabelText("Correo")).toBeInTheDocument();
+    expect(FakeEventSource.instances).toHaveLength(1);
   });
 });

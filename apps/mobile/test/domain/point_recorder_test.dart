@@ -6,7 +6,7 @@ import '../support/fakes.dart';
 void main() {
   test('every fix lands in the queue as pending with a new event id', () async {
     final queue = FakeQueue();
-    final recorder = PointRecorder(queue: queue, ids: FakeIds());
+    final recorder = PointRecorder(sink: queue, ids: FakeIds());
     final at = DateTime.utc(2026, 1, 1);
 
     for (var i = 0; i < 100; i++) {

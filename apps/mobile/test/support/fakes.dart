@@ -26,6 +26,30 @@ class FakeIds implements IdGenerator {
   String newId() => 'id-${_n++}';
 }
 
+/// In-memory [SyncStatusStore]; [failOnSave] and [failOnLoad] simulate a
+/// broken disk.
+class FakeSyncStatusStore implements SyncStatusStore {
+  FakeSyncStatusStore([this.stored]);
+
+  DateTime? stored;
+  Object? failOnLoad;
+  Object? failOnSave;
+  int saveCalls = 0;
+
+  @override
+  Future<DateTime?> load() async {
+    if (failOnLoad != null) throw failOnLoad!;
+    return stored;
+  }
+
+  @override
+  Future<void> save(DateTime lastSuccessAt) async {
+    saveCalls += 1;
+    if (failOnSave != null) throw failOnSave!;
+    stored = lastSuccessAt;
+  }
+}
+
 TelemetryPoint pointAt(DateTime at, String id) =>
     TelemetryPoint(eventId: id, recordedAt: at, lat: 1, lon: 2);
 
@@ -42,7 +66,8 @@ class FakeRow {
 }
 
 /// In-memory queue with the same state machine as the drift one.
-class FakeQueue implements PointQueue {
+class FakeQueue
+    implements PointSink, PendingCounter, BatchOutbox, QueueMaintenance {
   final Map<String, FakeRow> rows = {};
 
   /// Errors to throw from the matching operation (null = work normally).
@@ -99,13 +124,6 @@ class FakeQueue implements PointQueue {
       rows[id]?.status = FakeStatus.quarantined;
     }
     await release(batchId);
-  }
-
-  @override
-  Future<void> quarantine(String batchId) async {
-    for (final r in rows.values.where((r) => r.batchId == batchId)) {
-      if (r.status == FakeStatus.inFlight) r.status = FakeStatus.quarantined;
-    }
   }
 
   @override

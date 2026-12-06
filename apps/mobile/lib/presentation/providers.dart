@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../data/database/app_database.dart';
 import '../data/developer_logger.dart';
 import '../data/drift_point_queue.dart';
+import '../data/drift_sync_status_store.dart';
 import '../data/geolocator_location_source.dart';
 import '../data/http_ingestion_gateway.dart';
 import '../data/secure_token_store.dart';
@@ -32,8 +33,29 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
-final pointQueueProvider = Provider<PointQueue>(
+final _driftQueueProvider = Provider<DriftPointQueue>(
   (ref) => DriftPointQueue(ref.watch(databaseProvider)),
+);
+
+/// One provider per role port, so each consumer depends only on what it uses.
+final pointSinkProvider = Provider<PointSink>(
+  (ref) => ref.watch(_driftQueueProvider),
+);
+
+final pendingCounterProvider = Provider<PendingCounter>(
+  (ref) => ref.watch(_driftQueueProvider),
+);
+
+final batchOutboxProvider = Provider<BatchOutbox>(
+  (ref) => ref.watch(_driftQueueProvider),
+);
+
+final queueMaintenanceProvider = Provider<QueueMaintenance>(
+  (ref) => ref.watch(_driftQueueProvider),
+);
+
+final syncStatusStoreProvider = Provider<SyncStatusStore>(
+  (ref) => DriftSyncStatusStore(ref.watch(databaseProvider)),
 );
 
 final tokenStoreProvider = Provider<TokenStore>(
@@ -61,7 +83,10 @@ final locationSourceProvider = Provider<LocationSource>(
 
 final syncEngineProvider = Provider<SyncEngine>((ref) {
   final engine = SyncEngine(
-    queue: ref.watch(pointQueueProvider),
+    outbox: ref.watch(batchOutboxProvider),
+    maintenance: ref.watch(queueMaintenanceProvider),
+    pending: ref.watch(pendingCounterProvider),
+    status: ref.watch(syncStatusStoreProvider),
     gateway: ref.watch(ingestionGatewayProvider),
     clock: ref.watch(clockProvider),
     ids: ref.watch(idGeneratorProvider),
@@ -74,7 +99,7 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
 
 final pointRecorderProvider = Provider<PointRecorder>(
   (ref) => PointRecorder(
-    queue: ref.watch(pointQueueProvider),
+    sink: ref.watch(pointSinkProvider),
     ids: ref.watch(idGeneratorProvider),
   ),
 );

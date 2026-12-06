@@ -1,8 +1,15 @@
 import { act, renderHook } from "@testing-library/react";
 
+import { ApiError } from "../api/client";
 import { useFleetStore } from "../store/fleetStore";
 import { FakeEventSource } from "./fakeEventSource";
-import { DOWN_AFTER_FAILURES, HEARTBEAT_TIMEOUT_MS, RECONNECT_MAX_MS, useFleetStream } from "./useFleetStream";
+import {
+  DOWN_AFTER_FAILURES,
+  HEARTBEAT_TIMEOUT_MS,
+  RECONNECT_MAX_MS,
+  SESSION_CHECK_TIMEOUT_MS,
+  useFleetStream,
+} from "./useFleetStream";
 
 const vehicle = {
   vehicle_id: "a",
@@ -37,6 +44,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+const operator = { id: "1", email: "op@example.com", role: "operator" };
 
 describe("useFleetStream", () => {
   it("opens /v1/stream with credentials", () => {
@@ -75,13 +84,13 @@ describe("useFleetStream", () => {
     expect(result.current).toBe("connected");
   });
 
-  it("recreates a closed source with backoff and goes down after repeated failures", () => {
-    const { result } = renderHook(() => useFleetStream());
+  it("recreates a closed source with backoff and goes down after repeated failures", async () => {
+    const { result } = renderHook(() => useFleetStream({ checkSession: async () => operator }));
     for (let i = 0; i < DOWN_AFTER_FAILURES; i += 1) {
       expect(result.current).toBe(i === 0 ? "connecting" : "reconnecting");
       act(() => FakeEventSource.last.failFatal());
-      act(() => {
-        vi.advanceTimersByTime(RECONNECT_MAX_MS * 2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 2);
       });
     }
     expect(result.current).toBe("down");
@@ -91,8 +100,8 @@ describe("useFleetStream", () => {
     expect(result.current).toBe("connected");
   });
 
-  it("treats a silent stream as reconnecting after missing heartbeats", () => {
-    const { result } = renderHook(() => useFleetStream());
+  it("treats a silent stream as reconnecting after missing heartbeats", async () => {
+    const { result } = renderHook(() => useFleetStream({ checkSession: async () => operator }));
     act(() => FakeEventSource.last.open());
     const first = FakeEventSource.last;
     act(() => {
@@ -100,8 +109,8 @@ describe("useFleetStream", () => {
     });
     expect(result.current).toBe("reconnecting");
     expect(first.readyState).toBe(FakeEventSource.CLOSED);
-    act(() => {
-      vi.advanceTimersByTime(RECONNECT_MAX_MS);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS);
     });
     expect(FakeEventSource.last).not.toBe(first);
   });
@@ -124,5 +133,90 @@ describe("useFleetStream", () => {
     const es = FakeEventSource.last;
     unmount();
     expect(es.readyState).toBe(FakeEventSource.CLOSED);
+  });
+
+  it("a 401 when reopening calls onSessionLost and does not create another source", async () => {
+    const onSessionLost = vi.fn();
+    const checkSession = vi.fn(async () => null);
+    renderHook(() => useFleetStream({ onSessionLost, checkSession }));
+    act(() => FakeEventSource.last.failFatal());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 2);
+    });
+    expect(checkSession).toHaveBeenCalledTimes(1);
+    expect(onSessionLost).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 4);
+    });
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(checkSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("a network error on the session check keeps retrying with backoff", async () => {
+    const onSessionLost = vi.fn();
+    const checkSession = vi.fn(async () => {
+      throw new TypeError("network down");
+    });
+    renderHook(() => useFleetStream({ onSessionLost, checkSession }));
+    act(() => FakeEventSource.last.failFatal());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 2);
+    });
+    expect(onSessionLost).not.toHaveBeenCalled();
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
+  it("a 5xx on the session check is not a logout and reconnects", async () => {
+    const onSessionLost = vi.fn();
+    const checkSession = vi.fn(async () => {
+      throw new ApiError(503);
+    });
+    renderHook(() => useFleetStream({ onSessionLost, checkSession }));
+    act(() => FakeEventSource.last.failFatal());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 2);
+    });
+    expect(checkSession).toHaveBeenCalledTimes(1);
+    expect(onSessionLost).not.toHaveBeenCalled();
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
+  it("a hung session check times out, is not a logout and reconnects", async () => {
+    const onSessionLost = vi.fn();
+    const checkSession = vi.fn(() => new Promise<null>(() => undefined));
+    renderHook(() => useFleetStream({ onSessionLost, checkSession }));
+    act(() => FakeEventSource.last.failFatal());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 2 + SESSION_CHECK_TIMEOUT_MS);
+    });
+    expect(onSessionLost).not.toHaveBeenCalled();
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
+  it("a valid session on the check recreates the source", async () => {
+    const onSessionLost = vi.fn();
+    renderHook(() => useFleetStream({ onSessionLost, checkSession: async () => operator }));
+    act(() => FakeEventSource.last.failFatal());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 2);
+    });
+    expect(onSessionLost).not.toHaveBeenCalled();
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
+  it("ignores invalid JSON in vehicles.updated without throwing or changing state", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { result } = renderHook(() => useFleetStream());
+    const es = FakeEventSource.last;
+    act(() => {
+      es.open();
+      es.emit("snapshot", { vehicles: [vehicle], open_alerts: [] });
+    });
+    expect(() => act(() => es.emitRaw("vehicles.updated", "{not json SECRET"))).not.toThrow();
+    expect(useFleetStore.getState().vehicles["a"]?.status).toBe("moving");
+    expect(result.current).toBe("connected");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("SECRET");
+    warn.mockRestore();
   });
 });

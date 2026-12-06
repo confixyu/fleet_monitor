@@ -42,7 +42,8 @@ android {
     }
 
     // The release keystore comes from the environment, never from the repo.
-    // Without it (local builds) the release build falls back to debug signing.
+    // Without it (local builds) the release build falls back to debug signing;
+    // in CI a release build without it fails instead (see below).
     val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
     val hasReleaseKeystore = !keystorePath.isNullOrEmpty()
     if (hasReleaseKeystore) {
@@ -63,6 +64,21 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+        }
+    }
+}
+
+// A release build in CI must never be signed with the debug key. The check
+// runs once the task graph is known, so debug builds in CI are not affected.
+val isCi = System.getenv("CI") == "true"
+if (isCi && System.getenv("ANDROID_KEYSTORE_PATH").isNullOrEmpty()) {
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.name.contains("Release", ignoreCase = true) }) {
+            throw GradleException(
+                "Release builds in CI need ANDROID_KEYSTORE_PATH (plus " +
+                    "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and " +
+                    "ANDROID_KEY_PASSWORD): refusing to sign with the debug key."
+            )
         }
     }
 }

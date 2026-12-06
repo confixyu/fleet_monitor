@@ -85,11 +85,11 @@ void main() {
     },
   );
 
-  test('quarantine moves the whole batch', () async {
+  test('acking every point as rejected quarantines the whole batch', () async {
     await seed(['a', 'b']);
     await queue.takeBatch(limit: 10, batchId: 'b1', now: t0);
 
-    await queue.quarantine('b1');
+    await queue.ack(batchId: 'b1', accepted: [], rejected: ['a', 'b']);
 
     expect(await statuses(), {
       'a': PointStatus.quarantined,
@@ -147,13 +147,13 @@ void main() {
     () async {
       await seed(['a', 'b']);
       await queue.takeBatch(limit: 1, batchId: 'b1', now: t0);
-      await queue.quarantine('b1');
+      await queue.ack(batchId: 'b1', accepted: [], rejected: ['a']);
       await queue.takeBatch(
         limit: 1,
         batchId: 'b2',
         now: t0.add(const Duration(days: 6)),
       );
-      await queue.quarantine('b2');
+      await queue.ack(batchId: 'b2', accepted: [], rejected: ['b']);
 
       final n = await queue.purgeQuarantine(t0.add(const Duration(days: 3)));
 

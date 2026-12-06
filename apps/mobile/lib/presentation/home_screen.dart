@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'app_config.dart';
 import 'capture_controller.dart';
 import 'sync_controller.dart';
 import 'token_controller.dart';
@@ -19,33 +18,32 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
-  Timer? _timer;
+  // Kept in a field because `ref` is not safe to use inside dispose().
+  late final SyncController _sync;
 
   @override
   void initState() {
     super.initState();
+    _sync = ref.read(syncControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
-    _timer = Timer.periodic(
-      AppConfig.syncTick,
-      (_) => unawaited(ref.read(syncControllerProvider.notifier).syncNow()),
-    );
     // Providers must not be modified while the tree is building.
     Future.microtask(() async {
+      // Recovery first: capture (which triggers syncs) starts afterwards.
+      await _sync.start();
       await ref.read(captureControllerProvider.notifier).start();
-      await ref.read(syncControllerProvider.notifier).start();
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(ref.read(syncControllerProvider.notifier).syncNow());
+      unawaited(_sync.onResumed());
     }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _sync.stop();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

@@ -9,6 +9,15 @@ import '../support/fake_location_source.dart';
 import '../support/fake_token_store.dart';
 import '../support/fakes.dart';
 
+/// Like `testWidgets`, but unmounts the app at the end: that stops the
+/// periodic sync timer, which a widget test cannot leave pending.
+void appTest(String description, Future<void> Function(WidgetTester) body) {
+  testWidgets(description, (tester) async {
+    await body(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
 void main() {
   late FakeQueue queue;
   late FakeGateway gateway;
@@ -16,6 +25,7 @@ void main() {
   late FakeTokenStore tokens;
   late FakeLocationSource location;
   late FakeLogger logger;
+  late FakeSyncStatusStore syncStatus;
 
   setUp(() {
     queue = FakeQueue();
@@ -24,19 +34,24 @@ void main() {
     tokens = FakeTokenStore();
     location = FakeLocationSource(LocationPermission.granted);
     logger = FakeLogger();
+    syncStatus = FakeSyncStatusStore();
   });
 
   Future<void> pumpApp(WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          pointQueueProvider.overrideWithValue(queue),
+          pointSinkProvider.overrideWithValue(queue),
+          pendingCounterProvider.overrideWithValue(queue),
+          batchOutboxProvider.overrideWithValue(queue),
+          queueMaintenanceProvider.overrideWithValue(queue),
           ingestionGatewayProvider.overrideWithValue(gateway),
           clockProvider.overrideWithValue(clock),
           idGeneratorProvider.overrideWithValue(FakeIds()),
           tokenStoreProvider.overrideWithValue(tokens),
           locationSourceProvider.overrideWithValue(location),
           loggerProvider.overrideWithValue(logger),
+          syncStatusStoreProvider.overrideWithValue(syncStatus),
         ],
         child: const FleetApp(),
       ),
@@ -44,7 +59,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('without a token the setup screen is shown', (tester) async {
+  appTest('without a token the setup screen is shown', (tester) async {
     await queue.enqueue(pointAt(clock.current, 'queued'));
     await pumpApp(tester);
 
@@ -56,7 +71,7 @@ void main() {
     expect(await queue.pendingCount(), 1);
   });
 
-  testWidgets('saving a token moves to the main screen', (tester) async {
+  appTest('saving a token moves to the main screen', (tester) async {
     await pumpApp(tester);
 
     await tester.enterText(find.byType(TextField), ' my-token ');
@@ -67,7 +82,7 @@ void main() {
     expect(find.textContaining('pendientes'), findsOneWidget);
   });
 
-  testWidgets('shows the pending count and the last successful sync', (
+  appTest('shows the pending count and the last successful sync', (
     tester,
   ) async {
     tokens.token = 't';
@@ -87,7 +102,7 @@ void main() {
     expect(find.text('último sync 10:15'), findsOneWidget);
   });
 
-  testWidgets('a denied permission is explained and nothing is captured', (
+  appTest('a denied permission is explained and nothing is captured', (
     tester,
   ) async {
     tokens.token = 't';
@@ -104,7 +119,7 @@ void main() {
     expect(await queue.pendingCount(), 0);
   });
 
-  testWidgets('captured positions grow the pending counter', (tester) async {
+  appTest('captured positions grow the pending counter', (tester) async {
     tokens.token = 't';
     gateway.script.add(const RetryLater(retryAfter: Duration(hours: 1)));
     await pumpApp(tester);
@@ -115,7 +130,7 @@ void main() {
     expect(find.text('1 pendiente'), findsOneWidget);
   });
 
-  testWidgets('a failing sync does not stop the capture', (tester) async {
+  appTest('a failing sync does not stop the capture', (tester) async {
     tokens.token = 't';
     for (var i = 0; i < 49; i++) {
       await queue.enqueue(pointAt(clock.current, 'p$i'));
@@ -136,7 +151,7 @@ void main() {
     expect(logger.entries, contains('sync cycle failed (StateError)'));
   });
 
-  testWidgets('an unauthorized device is reported and keeps its points', (
+  appTest('an unauthorized device is reported and keeps its points', (
     tester,
   ) async {
     tokens.token = 't';
@@ -149,24 +164,23 @@ void main() {
     expect(await queue.pendingCount(), 1);
   });
 
-  testWidgets(
-    'an unauthorized device can change its token and keeps its points',
-    (tester) async {
-      tokens.token = 't';
-      await queue.enqueue(pointAt(clock.current, 'a'));
-      gateway.script.add(const Unauthorized());
-      await pumpApp(tester);
+  appTest('an unauthorized device can change its token and keeps its points', (
+    tester,
+  ) async {
+    tokens.token = 't';
+    await queue.enqueue(pointAt(clock.current, 'a'));
+    gateway.script.add(const Unauthorized());
+    await pumpApp(tester);
 
-      await tester.tap(find.text('Cambiar token'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('Cambiar token'));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Configurar dispositivo'), findsOneWidget);
-      expect(tokens.token, isNull);
-      expect(await queue.pendingCount(), 1);
-    },
-  );
+    expect(find.text('Configurar dispositivo'), findsOneWidget);
+    expect(tokens.token, isNull);
+    expect(await queue.pendingCount(), 1);
+  });
 
-  testWidgets('discarded points are announced', (tester) async {
+  appTest('discarded points are announced', (tester) async {
     tokens.token = 't';
     await queue.enqueue(
       pointAt(clock.current.subtract(const Duration(hours: 25)), 'old'),
@@ -175,5 +189,23 @@ void main() {
     await pumpApp(tester);
 
     expect(find.textContaining('1 punto descartado'), findsOneWidget);
+  });
+
+  appTest('the last sync is still shown after the app restarts', (
+    tester,
+  ) async {
+    tokens.token = 't';
+    clock.current = DateTime(2026, 1, 1, 10, 15).toUtc();
+    await queue.enqueue(pointAt(clock.current, 'a'));
+    await pumpApp(tester);
+    expect(find.text('último sync 10:15'), findsOneWidget);
+
+    // Restart: a new tree and engine over the same persisted status, with an
+    // empty queue, so nothing can sync again.
+    await tester.pumpWidget(const SizedBox());
+    clock.advance(const Duration(hours: 3));
+    await pumpApp(tester);
+
+    expect(find.text('último sync 10:15'), findsOneWidget);
   });
 }

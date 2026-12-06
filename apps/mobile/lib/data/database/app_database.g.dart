@@ -713,10 +713,211 @@ class PendingPointsCompanion extends UpdateCompanion<PendingPoint> {
   }
 }
 
+class $SyncStatusTable extends SyncStatus
+    with TableInfo<$SyncStatusTable, SyncStatusData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncStatusTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastSuccessAtMeta = const VerificationMeta(
+    'lastSuccessAt',
+  );
+  @override
+  late final GeneratedColumn<String> lastSuccessAt = GeneratedColumn<String>(
+    'last_success_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, lastSuccessAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_status';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncStatusData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('last_success_at')) {
+      context.handle(
+        _lastSuccessAtMeta,
+        lastSuccessAt.isAcceptableOrUnknown(
+          data['last_success_at']!,
+          _lastSuccessAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastSuccessAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncStatusData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncStatusData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      lastSuccessAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_success_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncStatusTable createAlias(String alias) {
+    return $SyncStatusTable(attachedDatabase, alias);
+  }
+}
+
+class SyncStatusData extends DataClass implements Insertable<SyncStatusData> {
+  final int id;
+  final String lastSuccessAt;
+  const SyncStatusData({required this.id, required this.lastSuccessAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['last_success_at'] = Variable<String>(lastSuccessAt);
+    return map;
+  }
+
+  SyncStatusCompanion toCompanion(bool nullToAbsent) {
+    return SyncStatusCompanion(
+      id: Value(id),
+      lastSuccessAt: Value(lastSuccessAt),
+    );
+  }
+
+  factory SyncStatusData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncStatusData(
+      id: serializer.fromJson<int>(json['id']),
+      lastSuccessAt: serializer.fromJson<String>(json['lastSuccessAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'lastSuccessAt': serializer.toJson<String>(lastSuccessAt),
+    };
+  }
+
+  SyncStatusData copyWith({int? id, String? lastSuccessAt}) => SyncStatusData(
+    id: id ?? this.id,
+    lastSuccessAt: lastSuccessAt ?? this.lastSuccessAt,
+  );
+  SyncStatusData copyWithCompanion(SyncStatusCompanion data) {
+    return SyncStatusData(
+      id: data.id.present ? data.id.value : this.id,
+      lastSuccessAt: data.lastSuccessAt.present
+          ? data.lastSuccessAt.value
+          : this.lastSuccessAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncStatusData(')
+          ..write('id: $id, ')
+          ..write('lastSuccessAt: $lastSuccessAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, lastSuccessAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncStatusData &&
+          other.id == this.id &&
+          other.lastSuccessAt == this.lastSuccessAt);
+}
+
+class SyncStatusCompanion extends UpdateCompanion<SyncStatusData> {
+  final Value<int> id;
+  final Value<String> lastSuccessAt;
+  const SyncStatusCompanion({
+    this.id = const Value.absent(),
+    this.lastSuccessAt = const Value.absent(),
+  });
+  SyncStatusCompanion.insert({
+    this.id = const Value.absent(),
+    required String lastSuccessAt,
+  }) : lastSuccessAt = Value(lastSuccessAt);
+  static Insertable<SyncStatusData> custom({
+    Expression<int>? id,
+    Expression<String>? lastSuccessAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (lastSuccessAt != null) 'last_success_at': lastSuccessAt,
+    });
+  }
+
+  SyncStatusCompanion copyWith({Value<int>? id, Value<String>? lastSuccessAt}) {
+    return SyncStatusCompanion(
+      id: id ?? this.id,
+      lastSuccessAt: lastSuccessAt ?? this.lastSuccessAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (lastSuccessAt.present) {
+      map['last_success_at'] = Variable<String>(lastSuccessAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncStatusCompanion(')
+          ..write('id: $id, ')
+          ..write('lastSuccessAt: $lastSuccessAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $PendingPointsTable pendingPoints = $PendingPointsTable(this);
+  late final $SyncStatusTable syncStatus = $SyncStatusTable(this);
   late final Index pendingByStatusTime = Index(
     'pending_by_status_time',
     'CREATE INDEX pending_by_status_time ON pending_points (status, recorded_at)',
@@ -727,6 +928,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   @override
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     pendingPoints,
+    syncStatus,
     pendingByStatusTime,
   ];
 }
@@ -1079,10 +1281,154 @@ typedef $$PendingPointsTableProcessedTableManager =
       PendingPoint,
       PrefetchHooks Function()
     >;
+typedef $$SyncStatusTableCreateCompanionBuilder = SyncStatusCompanion Function({
+  Value<int> id,
+  required String lastSuccessAt,
+});
+typedef $$SyncStatusTableUpdateCompanionBuilder = SyncStatusCompanion Function({
+  Value<int> id,
+  Value<String> lastSuccessAt,
+});
+
+class $$SyncStatusTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncStatusTable> {
+  $$SyncStatusTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastSuccessAt => $composableBuilder(
+    column: $table.lastSuccessAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncStatusTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncStatusTable> {
+  $$SyncStatusTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastSuccessAt => $composableBuilder(
+    column: $table.lastSuccessAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncStatusTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncStatusTable> {
+  $$SyncStatusTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get lastSuccessAt => $composableBuilder(
+    column: $table.lastSuccessAt,
+    builder: (column) => column,
+  );
+}
+
+class $$SyncStatusTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncStatusTable,
+          SyncStatusData,
+          $$SyncStatusTableFilterComposer,
+          $$SyncStatusTableOrderingComposer,
+          $$SyncStatusTableAnnotationComposer,
+          $$SyncStatusTableCreateCompanionBuilder,
+          $$SyncStatusTableUpdateCompanionBuilder,
+          (
+            SyncStatusData,
+            BaseReferences<_$AppDatabase, $SyncStatusTable, SyncStatusData>,
+          ),
+          SyncStatusData,
+          PrefetchHooks Function()
+        > {
+  $$SyncStatusTableTableManager(_$AppDatabase db, $SyncStatusTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncStatusTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncStatusTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncStatusTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<String> lastSuccessAt = const Value.absent(),
+          }) => SyncStatusCompanion(id: id, lastSuccessAt: lastSuccessAt),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String lastSuccessAt,
+              }) => SyncStatusCompanion.insert(
+                id: id,
+                lastSuccessAt: lastSuccessAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncStatusTable, SyncStatusData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncStatusTable,
+                    SyncStatusData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncStatusTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncStatusTable,
+      SyncStatusData,
+      $$SyncStatusTableFilterComposer,
+      $$SyncStatusTableOrderingComposer,
+      $$SyncStatusTableAnnotationComposer,
+      $$SyncStatusTableCreateCompanionBuilder,
+      $$SyncStatusTableUpdateCompanionBuilder,
+      (
+        SyncStatusData,
+        BaseReferences<_$AppDatabase, $SyncStatusTable, SyncStatusData>,
+      ),
+      SyncStatusData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
   $AppDatabaseManager(this._db);
   $$PendingPointsTableTableManager get pendingPoints =>
       $$PendingPointsTableTableManager(_db, _db.pendingPoints);
+  $$SyncStatusTableTableManager get syncStatus =>
+      $$SyncStatusTableTableManager(_db, _db.syncStatus);
 }

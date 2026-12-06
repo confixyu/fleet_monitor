@@ -37,8 +37,18 @@ function BrandIcon() {
   );
 }
 
-function Dashboard({ email, onLogout, createMapAdapter }: { email: string; onLogout: () => void; createMapAdapter: CreateMapAdapter }) {
-  const connection = useFleetStream();
+function Dashboard({
+  email,
+  onLogout,
+  onSessionLost,
+  createMapAdapter,
+}: {
+  email: string;
+  onLogout: () => void;
+  onSessionLost: () => void;
+  createMapAdapter: CreateMapAdapter;
+}) {
+  const connection = useFleetStream({ onSessionLost });
   const vehiclesById = useFleetStore((s) => s.vehicles);
   const alerts = useFleetStore((s) => s.alerts);
   const vehicles = useMemo(() => Object.values(vehiclesById), [vehiclesById]);
@@ -111,11 +121,12 @@ export function App({ createMapAdapter = createMapLibreAdapter }: { createMapAda
   if (!me.data) {
     return <LoginForm onSuccess={() => void client.invalidateQueries({ queryKey: ME_KEY })} />;
   }
-  const onLogout = () => {
-    void logout().finally(() => {
-      useFleetStore.getState().reset();
-      client.setQueryData(ME_KEY, null);
-    });
+  const onSessionLost = () => {
+    useFleetStore.getState().reset();
+    client.setQueryData(ME_KEY, null);
   };
-  return <Dashboard email={me.data.email} onLogout={onLogout} createMapAdapter={createMapAdapter} />;
+  const onLogout = () => {
+    void logout().finally(onSessionLost);
+  };
+  return <Dashboard email={me.data.email} onLogout={onLogout} onSessionLost={onSessionLost} createMapAdapter={createMapAdapter} />;
 }

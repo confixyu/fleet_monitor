@@ -66,3 +66,14 @@ El dashboard SHALL distinguir un fallo del servicio de unas credenciales inváli
 #### Scenario: API caída al recargar
 - **WHEN** `fleet-api` no responde y el operador recarga el dashboard con una sesión válida
 - **THEN** ve "Servicio no disponible" con "Reintentar", no el formulario de login, y al volver la API entra sin iniciar sesión de nuevo
+
+### Requirement: Sesión vencida
+Si al reabrir el flujo en vivo la sesión ya no es válida (`401`), el dashboard SHALL cerrar la sesión local y mostrar el login, sin reintentar el flujo. Un mensaje del flujo con JSON inválido MUST ignorarse sin romper la página (RF-24, control F1).
+
+#### Scenario: Sesión vencida con el dashboard abierto
+- **WHEN** la sesión vence y el flujo en vivo se cierra
+- **THEN** el dashboard comprueba la sesión, recibe `401` y muestra el login
+
+#### Scenario: Mensaje mal formado
+- **WHEN** llega un evento `vehicles.updated` con JSON inválido
+- **THEN** se ignora, el mapa sigue con el último estado y la página no muestra errores

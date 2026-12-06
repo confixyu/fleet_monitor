@@ -71,3 +71,10 @@ La pantalla principal SHALL mostrar el número de puntos pendientes y la hora de
 #### Scenario: Pendientes y último sync
 - **WHEN** hay 37 puntos pendientes y el último sync correcto fue a las 10:15
 - **THEN** la pantalla muestra "37 pendientes" y "último sync 10:15"
+
+### Requirement: Último sync persistente
+La hora del último sync correcto SHALL guardarse en la base local y MUST mostrarse al reabrir la app, antes de cualquier envío nuevo (RF-43).
+
+#### Scenario: Reinicio de la app
+- **WHEN** hubo un sync correcto a las 10:15 y la app se cierra y se vuelve a abrir sin red
+- **THEN** la pantalla principal muestra "último sync 10:15"

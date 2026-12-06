@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/domain.dart';
+import 'app_config.dart';
 import 'providers.dart';
 
 /// What the main screen shows about the queue and the last sync.
@@ -35,11 +36,14 @@ class SyncView {
 }
 
 class SyncController extends Notifier<SyncView> {
+  Timer? _timer;
+
   @override
   SyncView build() {
     final engine = ref.watch(syncEngineProvider);
     final subscription = engine.states.listen(_onEngineState);
     ref.onDispose(subscription.cancel);
+    ref.onDispose(stop);
     Future.microtask(refreshPending);
     return _fromEngine(const SyncView(), engine.state);
   }
@@ -58,18 +62,31 @@ class SyncController extends Notifier<SyncView> {
   /// Never throws: a failed count keeps the previous number on screen.
   Future<void> refreshPending() async {
     try {
-      final count = await ref.read(pointQueueProvider).pendingCount();
+      final count = await ref.read(pendingCounterProvider).pendingCount();
       state = state.copyWith(pending: count);
     } on Object catch (error) {
       ref.read(loggerProvider).error('pending count failed', error);
     }
   }
 
-  /// Startup recovery of stale in-flight points, then a first sync.
+  /// Runs the startup recovery of stale in-flight points, and only then
+  /// starts the periodic sync (every [AppConfig.syncTick]) and a first sync,
+  /// so no cycle can take a batch that the recovery is about to release.
   Future<void> start() async {
+    _timer?.cancel();
     await ref.read(syncEngineProvider).recover();
+    _timer = Timer.periodic(AppConfig.syncTick, (_) => unawaited(syncNow()));
     await syncNow();
   }
+
+  /// Stops the periodic sync.
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// The app returned to the foreground: syncs without waiting for the timer.
+  Future<void> onResumed() => syncNow();
 
   /// After a point was recorded: refreshes the counter and lets the engine
   /// decide whether it is time to sync. Never throws.

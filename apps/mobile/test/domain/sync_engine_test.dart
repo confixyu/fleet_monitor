@@ -17,6 +17,7 @@ void main() {
   late FakeQueue queue;
   late FakeGateway gateway;
   late FakeLogger logger;
+  late FakeSyncStatusStore status;
   late SyncEngine engine;
 
   setUp(() {
@@ -24,8 +25,12 @@ void main() {
     queue = FakeQueue();
     gateway = FakeGateway();
     logger = FakeLogger();
+    status = FakeSyncStatusStore();
     engine = SyncEngine(
-      queue: queue,
+      outbox: queue,
+      maintenance: queue,
+      pending: queue,
+      status: status,
       gateway: gateway,
       clock: clock,
       ids: FakeIds(),
@@ -84,6 +89,34 @@ void main() {
       expect(queue.idsWith(FakeStatus.quarantined), ['p00003']);
     },
   );
+
+  test(
+    'an empty Accepted returns the batch to pending and backs off',
+    () async {
+      await seed(2);
+      gateway.script.add(const Accepted(accepted: [], rejected: []));
+
+      await engine.sync();
+
+      expect(await queue.pendingCount(), 2);
+      expect(queue.idsWith(FakeStatus.inFlight), isEmpty);
+      expect(engine.state.nextAttemptAt, isNotNull);
+    },
+  );
+
+  test('a partial Accepted returns the unresolved points to pending', () async {
+    await seed(4);
+    gateway.script
+      ..add(const Accepted(accepted: ['p00000'], rejected: ['p00001']))
+      // Stops the cycle after the first batch.
+      ..add(const RetryLater());
+
+    await engine.sync();
+
+    expect(queue.idsWith(FakeStatus.quarantined), ['p00001']);
+    expect(queue.idsWith(FakeStatus.pending), ['p00002', 'p00003']);
+    expect(queue.rows.containsKey('p00000'), isFalse);
+  });
 
   test('Rejected quarantines the whole batch and never resends it', () async {
     await seed(3);
@@ -248,7 +281,10 @@ void main() {
   test('a failing recover is logged and does not throw', () async {
     final failing = _ThrowingRecoverQueue();
     final other = SyncEngine(
-      queue: failing,
+      outbox: failing,
+      maintenance: failing,
+      pending: failing,
+      status: status,
       gateway: gateway,
       clock: clock,
       ids: FakeIds(),
@@ -313,5 +349,58 @@ void main() {
 
     expect(engine.state.discardedTotal, 2);
     expect(gateway.sentBatches.single, ['fresh']);
+  });
+
+  group('last successful sync', () {
+    test('recover loads the stored last sync into the state', () async {
+      final stored = t0.subtract(const Duration(hours: 2));
+      status.stored = stored;
+
+      await engine.recover();
+
+      expect(engine.state.lastSuccessAt, stored);
+    });
+
+    test('recover without a stored value leaves the state empty', () async {
+      await engine.recover();
+
+      expect(engine.state.lastSuccessAt, isNull);
+    });
+
+    test('a failing load is logged and recovery still completes', () async {
+      status.failOnLoad = StateError('db down');
+
+      await expectLater(engine.recover(), completes);
+
+      expect(logger.entries, ['last sync load failed (StateError)']);
+    });
+
+    test('a successful batch saves the last sync', () async {
+      await seed(3);
+
+      await engine.sync();
+
+      expect(status.stored, t0);
+    });
+
+    test('a batch with no progress does not save', () async {
+      await seed(1);
+      gateway.script.add(const Accepted(accepted: [], rejected: []));
+
+      await engine.sync();
+
+      expect(status.saveCalls, 0);
+    });
+
+    test('a failing save is logged and does not stop the cycle', () async {
+      await seed(3);
+      status.failOnSave = StateError('db down');
+
+      await engine.sync();
+
+      expect(engine.state.lastSuccessAt, t0);
+      expect(await queue.pendingCount(), 0);
+      expect(logger.entries, ['last sync save failed (StateError)']);
+    });
   });
 }

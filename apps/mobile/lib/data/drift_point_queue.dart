@@ -4,8 +4,10 @@ import '../domain/domain.dart';
 import 'database/app_database.dart';
 import 'point_status.dart';
 
-/// [PointQueue] backed by SQLite through drift.
-class DriftPointQueue implements PointQueue {
+/// Local queue backed by SQLite through drift, exposed through the four role
+/// ports so each consumer depends only on the one it uses.
+class DriftPointQueue
+    implements PointSink, PendingCounter, BatchOutbox, QueueMaintenance {
   DriftPointQueue(this._db);
 
   final AppDatabase _db;
@@ -87,25 +89,16 @@ class DriftPointQueue implements PointQueue {
   }
 
   @override
-  Future<void> quarantine(String batchId) =>
-      _moveBatch(batchId, PointStatus.quarantined);
-
-  @override
-  Future<void> release(String batchId) =>
-      _moveBatch(batchId, PointStatus.pending);
-
-  Future<void> _moveBatch(String batchId, String to) async {
+  Future<void> release(String batchId) async {
     await (_db.update(_t)..where(
           (r) =>
               r.batchId.equals(batchId) & r.status.equals(PointStatus.inFlight),
         ))
         .write(
-          PendingPointsCompanion(
-            status: Value(to),
+          const PendingPointsCompanion(
+            status: Value(PointStatus.pending),
             // A released point is no longer part of any batch.
-            batchId: to == PointStatus.pending
-                ? const Value(null)
-                : const Value.absent(),
+            batchId: Value(null),
           ),
         );
   }

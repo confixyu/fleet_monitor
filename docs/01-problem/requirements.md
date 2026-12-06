@@ -179,6 +179,6 @@ Cada fila es un change de OpenSpec (`/openspec-propose <nombre>`). Alcance recor
 | 4 | `operational-agent` | Consultas REST que necesita el agente, agente LangGraph con herramientas de solo lectura (las Must), dos circuit breakers (agente → API y agente → LLM) y chat en el dashboard | RF-23 (detenidos), RF-30–RF-33; RNF-06, RNF-10 | A1–A5 | ✅ Archivado |
 | 5 | `load-and-chaos` | k6 con cientos de vehículos, 10 % de duplicados y 5 % de errores, y la verificación SQL de pérdidas y duplicados | RF-50, RF-51; RNF-03, RNF-04 | Tokens inválidos y BOLA en el escenario de errores (B1, B2) | ✅ Archivado |
 | 6 | `mobile-app` | App Flutter offline-first (cola SQLite, sincronización en bloque, contador de pendientes) y archivos de CI/CD (GitHub Actions + Fastlane) | RF-40–RF-44, RF-55; RNF-05 | M1–M5; S2, S3 y S5 en los workflows móviles | ✅ Archivado |
-| 7 | `readme-and-audit` | README con ejecución e IaC, y auditoría de IA actualizada | RF-60–RF-62; RNF-08 | Revisión final de los controles Must | Pendiente |
+| 7 | `readme-and-audit` | README con ejecución e IaC, y auditoría de IA actualizada | RF-60–RF-62; RNF-08 | Revisión final de los controles Must | ✅ Hecho (solo documentación, commit e8fd6e2) |
 
 B1, B5, B6 y RNF-11 (`/health`) aplican a cada servicio nuevo: los changes 3 y 4 los repiten para `fleet-api` y `agent`.

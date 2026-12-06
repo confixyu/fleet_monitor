@@ -48,6 +48,11 @@ export class FakeEventSource {
     this.listeners.get(type)?.forEach((l) => l(event));
   }
 
+  emitRaw(type: string, data: string): void {
+    const event = new MessageEvent<string>(type, { data });
+    this.listeners.get(type)?.forEach((l) => l(event));
+  }
+
   failTransient(): void {
     this.readyState = FakeEventSource.CONNECTING;
     this.onerror?.();
