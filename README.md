@@ -4,6 +4,8 @@
 
 Pipeline de telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA para consultas en lenguaje natural, dashboard en tiempo real (SSE) y app móvil offline-first, construidos **orquestando la IA** bajo Clean Architecture, DDD y SOLID.
 
+▶️ **Video:** [arquitectura, demostración y entorno de desarrollo con IA](https://youtu.be/O7oHc3HdCRs)
+
 ## Contenido
 
 1. [La solución en una imagen](#1-la-solución-en-una-imagen)
