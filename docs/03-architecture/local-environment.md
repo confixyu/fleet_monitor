@@ -20,7 +20,7 @@
 
 ⚠️ **`ingestion` en `0.0.0.0`:** solo para que un teléfono físico en la misma red Wi-Fi pueda alcanzarla. Si se usa el emulador de Android (`10.0.2.2`) o solo k6, se publica en `127.0.0.1:8001` (variable `INGESTION_BIND`).
 
-⚠️ **Listener de depuración de Kafka (`make up-debug`):** por defecto Kafka solo tiene el *listener* interno (red `backend`) y no publica ningún puerto. `make up-debug` carga además `infra/docker-compose.debug.yml`, que abre `127.0.0.1:${KAFKA_PUBLISH_PORT}` (29092) para herramientas del anfitrión. Ese *listener* **no tiene autenticación**: cualquier proceso local puede publicar en `telemetry.raw.v1` con cualquier `vehicle_id`, saltándose el token de dispositivo (controles B1 y B2 de la ingesta). Úsalo solo para inspeccionar con datos de prueba y vuelve a `make up` al terminar (recrea `kafka` sin el *listener*). Es un archivo adicional y no un servicio con `profiles: [debug]` porque un perfil solo activa o desactiva servicios enteros, y el *listener* es configuración del propio `kafka`. `tests/system/test_local_environment.sh` comprueba que está cerrado por defecto.
+⚠️ **Listener de depuración de Kafka (`make up-debug`):** por defecto Kafka solo tiene el *listener* interno (redes `backend` e `ingest`) y no publica ningún puerto. `make up-debug` carga además `infra/docker-compose.debug.yml`, que abre `127.0.0.1:${KAFKA_PUBLISH_PORT}` (29092) para herramientas del anfitrión. Ese *listener* **no tiene autenticación**: cualquier proceso local puede publicar en `telemetry.raw.v1` con cualquier `vehicle_id`, saltándose el token de dispositivo (controles B1 y B2 de la ingesta). Úsalo solo para inspeccionar con datos de prueba y vuelve a `make up` al terminar (recrea `kafka` sin el *listener*). Es un archivo adicional y no un servicio con `profiles: [debug]` porque un perfil solo activa o desactiva servicios enteros, y el *listener* es configuración del propio `kafka`. `tests/system/test_local_environment.sh` comprueba que está cerrado por defecto.
 
 ⚠️ **Firma de sesiones de operador:** `fleet-api` es el único servicio que **emite** tokens (de operador), así que es el único que recibe una clave privada, distinta de la de dispositivos. Los tokens de dispositivo se emiten solo con el script de aprovisionamiento (`make device-token`), que se ejecuta fuera de los contenedores de servicio.
 
@@ -33,7 +33,7 @@
 | `python` | `3.13.18-slim-trixie` | Base de la imagen del backend |
 | `grafana/k6` | `1.8.3` | Simulador de carga |
 
-Puertos del anfitrión configurables con `INGESTION_PUBLISH_PORT`, `DB_PUBLISH_PORT` y `KAFKA_PUBLISH_PORT` (por defecto 8001, 5432 y 29092; este último solo se publica con `make up-debug`), por si otro proyecto ya los ocupa. Redes: `backend` (interna), `edge` (ingesta y k6) y `debug` (solo para que `db` publique en `127.0.0.1`, y `kafka` con `make up-debug`).
+Puertos del anfitrión configurables con `INGESTION_PUBLISH_PORT`, `DB_PUBLISH_PORT` y `KAFKA_PUBLISH_PORT` (por defecto 8001, 5432 y 29092; este último solo se publica con `make up-debug`), por si otro proyecto ya los ocupa. Redes: `backend` (interna), `ingest` (interna: ingesta y Kafka), `edge` (ingesta, dashboard, agente y k6), `app` (interna: `fleet-api`, agente y dashboard) y `debug` (solo para que `db` publique en `127.0.0.1`, y `kafka` con `make up-debug`).
 
 ### Memoria y apagado ordenado
 
@@ -52,8 +52,10 @@ Puertos del anfitrión configurables con `INGESTION_PUBLISH_PORT`, `DB_PUBLISH_P
 
 | Red | Miembros | Motivo |
 |---|---|---|
-| `backend` (interna) | kafka, db, processor, fleet-api, agent, ingestion, init y verify | Datos y eventos nunca expuestos fuera de Docker salvo los puertos de depuración en `127.0.0.1` |
-| `edge` | dashboard, ingestion, fleet-api, agent | Entrada desde la máquina anfitriona |
+| `backend` (interna) | kafka, db, processor, fleet-api, init y verify | Datos y eventos nunca expuestos fuera de Docker salvo los puertos de depuración en `127.0.0.1` |
+| `app` (interna) | fleet-api, agent, dashboard | El dashboard y el agente alcanzan `fleet-api`; `fleet-api` no tiene salida a la máquina anfitriona ni a internet, y `ingestion` no la alcanza |
+| `ingest` (interna) | ingestion, kafka | La ingesta solo alcanza Kafka: no comparte red con `fleet-api`, el agente ni la base de datos |
+| `edge` | dashboard, ingestion, agent, k6 | Entrada desde la máquina anfitriona; el agente sale por aquí hacia el proveedor del LLM |
 
 ## 4. Volúmenes
 

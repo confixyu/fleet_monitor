@@ -101,6 +101,7 @@ def _build_assistant(settings: AgentSettings, tools: Sequence[Tool], clock: Cloc
         tool_timeout_s=settings.agent_tool_timeout_s,
         stop_alert_minutes=settings.stop_alert_minutes,
         offline_after_minutes=settings.offline_after_minutes,
+        max_tools_per_step=settings.agent_max_tools_per_step,
     )
     return _Assistant(
         LangGraphRuntime(factory.create(), tools, breaker, clock, config), breaker, HEALTHY

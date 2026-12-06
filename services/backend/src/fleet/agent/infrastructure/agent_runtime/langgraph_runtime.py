@@ -37,7 +37,7 @@ class LangGraphRuntime:
         clock: Clock,
         config: RuntimeConfig,
     ) -> None:
-        self._graph = build_graph(model, tools, breaker, config.max_steps, config.tool_timeout_s)
+        self._graph = build_graph(model, tools, breaker, config)
         self._clock = clock
         self._config = config
         self._template = load_prompt_template()

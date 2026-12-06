@@ -61,7 +61,9 @@ spec-check:
 		echo "openspec doctor: sin avisos"
 
 # IaC: valida sin desplegar (ADR-015)
-iac-check: ; cd infra/terraform && terraform fmt -check -recursive && terraform init -backend=false -input=false && terraform validate && tflint --init && tflint && checkov -d . --framework terraform --compact --quiet --skip-download
+# tflint local si está instalado; si no, su imagen oficial fijada (no está en Homebrew), con el código en solo lectura
+TFLINT := $(shell command -v tflint >/dev/null 2>&1 && echo tflint || echo docker run --rm -v $(CURDIR)/infra/terraform:/data:ro -w /data ghcr.io/terraform-linters/tflint:v0.66.0)
+iac-check: ; cd infra/terraform && terraform fmt -check -recursive && terraform init -backend=false -input=false && terraform validate && $(TFLINT) --init && $(TFLINT) && checkov -d . --framework terraform --compact --quiet --skip-download
 
 # Carga y caos (ADR-016). `load` necesita `make up` y `make load-tokens`; el contenedor de k6 escribe en tools/load/results
 load:

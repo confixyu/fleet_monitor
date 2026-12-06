@@ -151,3 +151,18 @@ async def test_openai_is_the_default_provider_and_is_healthy_when_configured(
 
 def test_the_openai_key_is_never_in_the_settings_repr(tmp_path: Path) -> None:
     assert "openai-secret" not in repr(_settings(tmp_path, OPENAI_API_KEY="openai-secret"))
+
+
+def test_an_llm_timeout_not_below_the_deadline_fails_to_load(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError) as error:
+        _settings(tmp_path, LLM_TIMEOUT_S="40", AGENT_DEADLINE_S="30")
+    assert "LLM_TIMEOUT_S" in str(error.value)
+    with pytest.raises(ConfigurationError):
+        _settings(tmp_path, LLM_TIMEOUT_S="30", AGENT_DEADLINE_S="30")
+
+
+def test_an_llm_timeout_below_the_deadline_loads(tmp_path: Path) -> None:
+    settings = _settings(tmp_path, LLM_TIMEOUT_S="20", AGENT_DEADLINE_S="30")
+
+    assert settings.llm_timeout_s == 20.0
+    assert settings.agent_max_tools_per_step == 4

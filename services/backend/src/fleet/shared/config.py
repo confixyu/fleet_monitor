@@ -2,8 +2,9 @@
 
 import os
 from collections.abc import Mapping
+from typing import Self
 
-from pydantic import SecretStr, ValidationError
+from pydantic import SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
@@ -254,6 +255,8 @@ class AgentSettings(_EnvSettings):
     agent_max_steps: int = 6
     agent_deadline_s: float = 30.0
     agent_tool_timeout_s: float = 5.0
+    # Tool calls run per model reply; the rest are refused (control A3).
+    agent_max_tools_per_step: int = 4
     agent_questions_per_minute: int = 10
     agent_question_window_s: float = 60.0
     # agent -> fleet-api: one attempt may take 3 s; a retry only happens inside the 5 s of the
@@ -275,6 +278,16 @@ class AgentSettings(_EnvSettings):
     shutdown_close_timeout_s: float = 5.0
     log_level: str = "INFO"
 
+    @model_validator(mode="after")
+    def _llm_timeout_fits_the_deadline(self) -> Self:
+        if self.llm_timeout_s >= self.agent_deadline_s:
+            raise ValueError("LLM_TIMEOUT_S must be below AGENT_DEADLINE_S")
+        return self
+
+
+def _rule(message: str) -> str:
+    return message.removeprefix("Value error, ")
+
 
 def _load[S: _EnvSettings](settings_cls: type[S], environ: Mapping[str, str]) -> S:
     fields = settings_cls.model_fields
@@ -283,8 +296,10 @@ def _load[S: _EnvSettings](settings_cls: type[S], environ: Mapping[str, str]) ->
         return settings_cls(**values)
     except ValidationError as exc:
         # Report variable names and error kinds only; never echo values (they may be secrets).
+        # A rule across fields has no variable; its message is ours and holds no value.
         problems = sorted(
-            f"{str(err['loc'][0]).upper()} ({err['type']})" for err in exc.errors() if err["loc"]
+            f"{str(err['loc'][0]).upper()} ({err['type']})" if err["loc"] else _rule(err["msg"])
+            for err in exc.errors()
         )
         raise ConfigurationError(
             "invalid or missing configuration: " + ", ".join(problems)

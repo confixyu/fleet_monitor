@@ -59,3 +59,10 @@ Cada contenedor SHALL recibir solo los secretos que necesita. La ingesta recibe 
 #### Scenario: Ingesta sin acceso a la base de datos
 - **WHEN** se inspeccionan las variables y los secretos del contenedor `ingestion`
 - **THEN** no hay credenciales de base de datos ni claves privadas
+
+### Requirement: Red propia de la API de operadores
+`fleet-api` SHALL estar solo en una red interna compartida con `dashboard` y `agent`; `ingestion` y `k6` MUST NOT poder conectarse a ella (control I3).
+
+#### Scenario: La ingesta no alcanza la API de operadores
+- **WHEN** desde el contenedor `ingestion` se intenta conectar a `fleet-api:8000`
+- **THEN** la conexión falla, y el dashboard y el agente siguen llegando a `fleet-api`

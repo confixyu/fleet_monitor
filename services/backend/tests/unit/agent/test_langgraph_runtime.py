@@ -39,6 +39,7 @@ pytestmark = pytest.mark.unit
 
 GOLDEN = ChatMessage("Which vehicles have been stopped for more than 20 minutes in critical zones?")
 MAX_STEPS = 6
+MAX_TOOLS_PER_STEP = 4
 LLM_THRESHOLD = 5
 
 
@@ -81,7 +82,7 @@ class Setup:
             tools,
             self.breaker,
             self.clock,
-            RuntimeConfig(MAX_STEPS, deadline_s, tool_timeout_s, 20.0, 5.0),
+            RuntimeConfig(MAX_STEPS, deadline_s, tool_timeout_s, 20.0, 5.0, MAX_TOOLS_PER_STEP),
         )
 
     async def ask(
@@ -321,3 +322,22 @@ async def test_closing_the_run_closes_the_graph_stream_at_once() -> None:
     await run.aclose()  # the client went away
 
     assert spy.closed is True
+
+
+async def test_tool_calls_beyond_the_limit_per_step_get_an_error_and_are_not_run() -> None:
+    calls = [
+        {"name": "find_stopped_vehicles", "args": {"min_minutes": 20}, "id": f"call-{n}"}
+        for n in range(6)
+    ]
+    model = ScriptedChatModel(
+        script=[AIMessage(content="", tool_calls=calls), final("Too many at once.")]
+    )
+    setup = Setup(model)
+
+    await setup.ask()
+
+    results = _tool_messages(model.calls[1])
+    assert [r.tool_call_id for r in results] == [f"call-{n}" for n in range(6)]
+    assert [r.status for r in results] == ["success"] * 4 + ["error"] * 2
+    assert all("too_many_tools" in str(r.content) for r in results[4:])
+    assert len(setup.fleet.calls) == 4

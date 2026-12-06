@@ -15,6 +15,7 @@ from langgraph.graph.state import CompiledStateGraph
 from fleet.agent.application.tools import Tool, ToolResult
 from fleet.agent.application.tools.tool import failure
 from fleet.agent.domain import AssistantUnavailable, OperatorSession
+from fleet.agent.infrastructure.agent_runtime.runtime_config import RuntimeConfig
 from fleet.agent.infrastructure.agent_runtime.tool_bridge import delimit, model_tool
 from fleet.shared.logging import log_event
 from fleet.shared.resilience import CircuitBreaker, CircuitOpen
@@ -48,14 +49,14 @@ class AgentNodes:
         model: Runnable[Any, AIMessage],
         tools: Mapping[str, Tool],
         breaker: CircuitBreaker,
-        max_steps: int,
-        tool_timeout_s: float,
+        config: RuntimeConfig,
     ) -> None:
         self._model = model
         self._tools = tools
         self._breaker = breaker
-        self._max_steps = max_steps
-        self._tool_timeout_s = tool_timeout_s
+        self._max_steps = config.max_steps
+        self._tool_timeout_s = config.tool_timeout_s
+        self._max_tools_per_step = config.max_tools_per_step
 
     def guard(self, state: AgentState) -> dict[str, Any]:
         return {"limit_exceeded": state["steps"] >= self._max_steps}
@@ -84,7 +85,25 @@ class AgentNodes:
         session: OperatorSession = config["configurable"][SESSION_KEY]
         last = state["messages"][-1]
         assert isinstance(last, AIMessage)  # noqa: S101 - routed here only after tool calls
-        return {"messages": [await self._run(call, session) for call in last.tool_calls]}
+        # Every call needs its answer, but the ones past the limit are refused, not executed.
+        within, beyond = (
+            last.tool_calls[: self._max_tools_per_step],
+            last.tool_calls[self._max_tools_per_step :],
+        )
+        messages = [await self._run(call, session) for call in within]
+        messages += [self._refuse(call) for call in beyond]
+        return {"messages": messages}
+
+    def _refuse(self, call: Mapping[str, Any]) -> ToolMessage:
+        name = str(call["name"])
+        log_event(logger, "too_many_tools", level=logging.WARNING, tool=name)
+        result = failure(
+            "too_many_tools",
+            f"Only {self._max_tools_per_step} tool calls are run per step; ask for it again.",
+        )
+        return ToolMessage(
+            content=delimit(result), tool_call_id=call["id"], name=name, status="error"
+        )
 
     async def _run(self, call: Mapping[str, Any], session: OperatorSession) -> ToolMessage:
         name = str(call["name"])
@@ -115,13 +134,10 @@ def build_graph(
     model: BaseChatModel,
     tools: Sequence[Tool],
     breaker: CircuitBreaker,
-    max_steps: int,
-    tool_timeout_s: float,
+    config: RuntimeConfig,
 ) -> CompiledStateGraph[Any, Any, Any, Any]:
     bound = model.bind_tools([model_tool(tool.spec) for tool in tools])
-    nodes = AgentNodes(
-        bound, {tool.spec.name.value: tool for tool in tools}, breaker, max_steps, tool_timeout_s
-    )
+    nodes = AgentNodes(bound, {tool.spec.name.value: tool for tool in tools}, breaker, config)
     graph = StateGraph(AgentState)
     graph.add_node(GUARD, nodes.guard)
     graph.add_node(AGENT, nodes.agent)

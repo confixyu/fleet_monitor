@@ -66,7 +66,7 @@ services:
       timeout: 10s
       retries: 12
       start_period: 20s
-    networks: [backend]
+    networks: [backend, ingest]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1g
@@ -219,7 +219,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     healthcheck: *http-health
-    networks: [backend, edge]
+    networks: [ingest, edge]
     <<: *hardened
     mem_limit: 512m
     stop_grace_period: 30s
@@ -325,8 +325,8 @@ services:
       db-migrate:
         condition: service_completed_successfully
     healthcheck: *http-health
-    # `edge` only so the dashboard nginx can reach it; no port is published.
-    networks: [backend, edge]
+    # `app` (internal) is how the dashboard nginx and the agent reach it; not on `edge`, no port.
+    networks: [backend, app]
     <<: *hardened
     mem_limit: 512m
     stop_grace_period: 30s
@@ -375,8 +375,9 @@ services:
       fleet-api:
         condition: service_healthy
     healthcheck: *http-health
-    # `edge` reaches fleet-api and the internet (LLM provider); `backend` (db, kafka) is not needed.
-    networks: [edge]
+    # `app` reaches fleet-api; `edge` is the way out to the internet (LLM provider). `backend`
+    # (db, kafka) is not needed.
+    networks: [app, edge]
     <<: *hardened
     mem_limit: 512m
     stop_grace_period: 30s
@@ -400,7 +401,8 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
-    networks: [edge]
+    # `edge` publishes it on the host; `app` reaches fleet-api and the agent.
+    networks: [edge, app]
     <<: *hardened
     mem_limit: 128m
     stop_grace_period: 10s
@@ -441,8 +443,15 @@ networks:
   # Service-to-service traffic. `internal` keeps it away from the host and the internet.
   backend:
     internal: true
-  # Entry from the host: ingestion and the load simulator.
+  # Entry from the host: ingestion, the load simulator and the dashboard.
   edge: {}
+  # The dashboard and the agent reach fleet-api here; it has no way to the host or the internet.
+  app:
+    internal: true
+  # Only ingestion and kafka: ingestion needs nothing else, so it cannot reach fleet-api, the
+  # agent or the database (it shares no network with them).
+  ingest:
+    internal: true
   # Exists only so db can publish its port on 127.0.0.1, and kafka in docker-compose.debug.yml
   # (controls D4, I4).
   debug: {}
