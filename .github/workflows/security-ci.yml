@@ -15,7 +15,7 @@ jobs:
     name: Secretos en el historial (gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: gitleaks
@@ -27,7 +27,7 @@ jobs:
     name: Vulnerabilidades y configuración (trivy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: trivy (dependencias Python, npm, Dart, Dockerfiles y compose)
         # Terraform lo valida checkov en infra-ci; se excluye aquí para no duplicar reglas
         run: |
