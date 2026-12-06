@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:fleet_mobile/domain/domain.dart';
 import 'package:fleet_mobile/presentation/app.dart';
+import 'package:fleet_mobile/presentation/app_config.dart';
 import 'package:fleet_mobile/presentation/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -207,5 +210,97 @@ void main() {
     await pumpApp(tester);
 
     expect(find.text('último sync 10:15'), findsOneWidget);
+  });
+
+  group('manual sync feedback', () {
+    appTest('nothing pending shows "Nada pendiente"', (tester) async {
+      tokens.token = 't';
+      await pumpApp(tester);
+
+      await tester.tap(find.text('Sincronizar ahora'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nada pendiente'), findsOneWidget);
+    });
+
+    appTest('the button reads "Sincronizando…" and is disabled while sending', (
+      tester,
+    ) async {
+      tokens.token = 't';
+      await pumpApp(tester);
+      for (var i = 0; i < 3; i++) {
+        await queue.enqueue(pointAt(clock.current, 'p$i'));
+      }
+      final gate = Completer<void>();
+      gateway.gate = gate.future;
+
+      await tester.tap(find.text('Sincronizar ahora'));
+      await tester.pump();
+
+      expect(find.text('Sincronizando…'), findsOneWidget);
+      final button = tester.widget<FilledButton>(find.byType(FilledButton));
+      expect(button.onPressed, isNull);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sincronizar ahora'), findsOneWidget);
+      expect(find.text('3 puntos enviados'), findsOneWidget);
+    });
+
+    appTest('no connection shows "Sin conexión, se reintentará"', (
+      tester,
+    ) async {
+      tokens.token = 't';
+      await pumpApp(tester);
+      await queue.enqueue(pointAt(clock.current, 'a'));
+      gateway.script.add(const RetryLater());
+
+      await tester.tap(find.text('Sincronizar ahora'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sin conexión, se reintentará'), findsOneWidget);
+      expect(await queue.pendingCount(), 1);
+    });
+
+    appTest('automatic syncs show no notice', (tester) async {
+      tokens.token = 't';
+      await queue.enqueue(pointAt(clock.current, 'a'));
+      // The startup sync sends the point and must stay silent.
+      await pumpApp(tester);
+      expect(gateway.sentBatches, hasLength(1));
+      expect(find.byType(SnackBar), findsNothing);
+
+      // The periodic timer and the foreground return stay silent too.
+      await queue.enqueue(pointAt(clock.current, 'b'));
+      await tester.pump(AppConfig.syncTick);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(gateway.sentBatches.length, greaterThan(1));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    appTest('a point recorded past the threshold syncs without a notice', (
+      tester,
+    ) async {
+      tokens.token = 't';
+      for (var i = 0; i < 49; i++) {
+        await queue.enqueue(pointAt(clock.current, 'p$i'));
+      }
+      gateway.script.add(const RetryLater());
+      await pumpApp(tester);
+      clock.advance(const Duration(minutes: 10));
+      final before = gateway.sentBatches.length;
+
+      location.controller.add(
+        GeoFix(lat: 1, lon: 2, recordedAt: clock.current),
+      );
+      await tester.pumpAndSettle();
+
+      expect(gateway.sentBatches.length, greaterThan(before));
+      expect(find.byType(SnackBar), findsNothing);
+    });
   });
 }

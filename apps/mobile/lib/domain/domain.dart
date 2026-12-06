@@ -14,5 +14,6 @@ export 'ports/sync_status_store.dart';
 export 'queued_point.dart';
 export 'retry_policy.dart';
 export 'sync_engine.dart';
+export 'sync_report.dart';
 export 'sync_state.dart';
 export 'telemetry_point.dart';

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'capture_controller.dart';
 import 'sync_controller.dart';
+import 'sync_report_text.dart';
 import 'token_controller.dart';
 
 /// Capture status, pending points and last successful sync. Syncing starts on
@@ -39,6 +40,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (state == AppLifecycleState.resumed) {
       unawaited(_sync.onResumed());
     }
+  }
+
+  /// Only a manual press reports its result; automatic syncs stay silent.
+  Future<void> _syncManually() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final report = await _sync.syncNow();
+    if (!mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(syncReportText(report))));
   }
 
   @override
@@ -89,9 +98,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ],
             const SizedBox(height: 24),
             FilledButton(
-              onPressed: () =>
-                  ref.read(syncControllerProvider.notifier).syncNow(),
-              child: const Text('Sincronizar ahora'),
+              onPressed: sync.syncing ? null : _syncManually,
+              child: Text(
+                sync.syncing ? 'Sincronizando…' : 'Sincronizar ahora',
+              ),
             ),
             if (status != CaptureStatus.active) ...[
               const SizedBox(height: 8),

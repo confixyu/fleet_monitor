@@ -11,6 +11,7 @@ import 'ports/queue_maintenance.dart';
 import 'ports/sync_status_store.dart';
 import 'queued_point.dart';
 import 'retry_policy.dart';
+import 'sync_report.dart';
 import 'sync_state.dart';
 
 /// Drains the local queue to the server in batches.
@@ -53,9 +54,14 @@ class SyncEngine {
   SyncState get state => _state;
   Stream<SyncState> get states => _states.stream;
 
-  Future<void>? _running;
+  Future<SyncReport>? _running;
   int _failures = 0;
   int _consecutiveRejected = 0;
+
+  // Tally of the running cycle; cycles never overlap.
+  int _accepted = 0;
+  int _rejected = 0;
+  SyncOutcome? _stoppedBy;
 
   /// Startup housekeeping: every in-flight point returns to pending (no send
   /// survives a restart), old quarantined points are purged and the last
@@ -104,7 +110,7 @@ class SyncEngine {
 
   /// Runs one sync cycle; concurrent calls share the running cycle. Never
   /// throws: an unexpected error is logged and the engine backs off.
-  Future<void> sync() {
+  Future<SyncReport> sync() {
     final running = _running;
     if (running != null) return running;
     final cycle = _guardedCycle().whenComplete(() => _running = null);
@@ -112,17 +118,43 @@ class SyncEngine {
     return cycle;
   }
 
-  Future<void> _guardedCycle() async {
+  Future<SyncReport> _guardedCycle() async {
     try {
       await _runCycle();
     } on Object catch (error) {
       _logger.error('sync cycle failed', error);
       _backOff(null);
+      _stoppedBy = SyncOutcome.retryLater;
     }
+    return _report();
   }
 
+  // Points already sent count even if the cycle stopped later; a cycle that
+  // only got rejections is reported as such, not as "nothing pending".
+  SyncReport _report() => SyncReport(
+    outcome: _accepted > 0
+        ? SyncOutcome.sent
+        : _stoppedBy ??
+              (_rejected > 0
+                  ? SyncOutcome.rejected
+                  : SyncOutcome.nothingPending),
+    accepted: _accepted,
+    rejected: _rejected,
+    retryPending: _accepted > 0 && _stoppedBy != null,
+  );
+
   Future<void> _runCycle() async {
-    if (_state.unauthorized || _inBackoff()) return;
+    _accepted = 0;
+    _rejected = 0;
+    _stoppedBy = null;
+    if (_state.unauthorized) {
+      _stoppedBy = SyncOutcome.unauthorized;
+      return;
+    }
+    if (_inBackoff()) {
+      _stoppedBy = SyncOutcome.retryLater;
+      return;
+    }
     _consecutiveRejected = 0;
     await _discardExpired();
     while (await _sendNextBatch()) {}
@@ -185,8 +217,11 @@ class SyncEngine {
         if (accepted.isEmpty && rejected.isEmpty) {
           // No progress: avoid spinning on a batch the server did not resolve.
           _backOff(null);
+          _stoppedBy = SyncOutcome.retryLater;
           return false;
         }
+        _accepted += accepted.length;
+        _rejected += rejected.length;
         _failures = 0;
         final at = _clock.now();
         _emit(_state.copyWith(lastSuccessAt: at, clearNextAttempt: true));
@@ -199,20 +234,24 @@ class SyncEngine {
           accepted: const [],
           rejected: [for (final q in batch) q.point.eventId],
         );
+        _rejected += batch.length;
         _consecutiveRejected += 1;
         if (_consecutiveRejected < maxConsecutiveRejected) return true;
         // Something systematic is wrong: stop draining the queue into
         // quarantine and try again after a backoff.
         _consecutiveRejected = 0;
         _backOff(null);
+        _stoppedBy = SyncOutcome.retryLater;
         return false;
       case Unauthorized():
         await _outbox.release(batchId);
+        _stoppedBy = SyncOutcome.unauthorized;
         _emit(_state.copyWith(unauthorized: true));
         return false;
       case RetryLater(:final retryAfter):
         await _outbox.release(batchId);
         _backOff(retryAfter);
+        _stoppedBy = SyncOutcome.retryLater;
         return false;
     }
   }

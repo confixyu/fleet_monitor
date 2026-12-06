@@ -13,6 +13,7 @@ class SyncView {
     this.lastSuccessAt,
     this.unauthorized = false,
     this.discarded = 0,
+    this.syncing = false,
   });
 
   final int pending;
@@ -20,17 +21,22 @@ class SyncView {
   final bool unauthorized;
   final int discarded;
 
+  /// A sync cycle is running.
+  final bool syncing;
+
   SyncView copyWith({
     int? pending,
     DateTime? lastSuccessAt,
     bool? unauthorized,
     int? discarded,
+    bool? syncing,
   }) {
     return SyncView(
       pending: pending ?? this.pending,
       lastSuccessAt: lastSuccessAt ?? this.lastSuccessAt,
       unauthorized: unauthorized ?? this.unauthorized,
       discarded: discarded ?? this.discarded,
+      syncing: syncing ?? this.syncing,
     );
   }
 }
@@ -53,6 +59,7 @@ class SyncController extends Notifier<SyncView> {
     lastSuccessAt: s.lastSuccessAt,
     unauthorized: s.unauthorized,
     discarded: s.discardedTotal,
+    syncing: view.syncing,
   );
 
   void _onEngineState(SyncState s) {
@@ -96,9 +103,15 @@ class SyncController extends Notifier<SyncView> {
     await refreshPending();
   }
 
-  Future<void> syncNow() async {
-    await ref.read(syncEngineProvider).sync();
-    await refreshPending();
+  /// Runs a sync cycle (or joins the running one) and returns its report.
+  Future<SyncReport> syncNow() async {
+    state = state.copyWith(syncing: true);
+    try {
+      return await ref.read(syncEngineProvider).sync();
+    } finally {
+      state = state.copyWith(syncing: false);
+      await refreshPending();
+    }
   }
 }
 

@@ -207,6 +207,134 @@ void main() {
     expect(queue.dropCalls, 1);
   });
 
+  group('sync report', () {
+    test(
+      'points sent before a RetryLater are still reported as sent',
+      () async {
+        await seed(600);
+        gateway.script.add(const RetryLater());
+        gateway.script.insert(
+          0,
+          Accepted(
+            accepted: [
+              for (var i = 0; i < 500; i++) 'p${i.toString().padLeft(5, '0')}',
+            ],
+            rejected: const [],
+          ),
+        );
+
+        final report = await engine.sync();
+
+        expect(report.outcome, SyncOutcome.sent);
+        expect(report.accepted, 500);
+        expect(report.retryPending, isTrue);
+      },
+    );
+
+    test('a cycle that only rejects points reports rejected', () async {
+      await seed(2);
+      gateway.script.add(
+        const Accepted(accepted: [], rejected: ['p00000', 'p00001']),
+      );
+
+      final report = await engine.sync();
+
+      expect(report.outcome, SyncOutcome.rejected);
+      expect(report.rejected, 2);
+    });
+
+    test('no pending points report nothingPending', () async {
+      final report = await engine.sync();
+
+      expect(report.outcome, SyncOutcome.nothingPending);
+      expect(report.accepted, 0);
+    });
+
+    test('accepted points are reported as sent', () async {
+      await seed(3);
+
+      final report = await engine.sync();
+
+      expect(report.outcome, SyncOutcome.sent);
+      expect(report.accepted, 3);
+      expect(report.rejected, 0);
+    });
+
+    test('accepted and rejected points are summed over all batches', () async {
+      await seed(1200);
+      gateway.script.add(
+        Accepted(
+          accepted: [
+            for (var i = 0; i < 499; i++) 'p${i.toString().padLeft(5, '0')}',
+          ],
+          rejected: const ['p00499'],
+        ),
+      );
+
+      final report = await engine.sync();
+
+      expect(report.outcome, SyncOutcome.sent);
+      expect(report.accepted, 1199);
+      expect(report.rejected, 1);
+    });
+
+    test('RetryLater reports retryLater', () async {
+      await seed(3);
+      gateway.script.add(const RetryLater());
+
+      final report = await engine.sync();
+
+      expect(report.outcome, SyncOutcome.retryLater);
+      expect(report.accepted, 0);
+    });
+
+    test('a backoff in force reports retryLater without sending', () async {
+      await seed(3);
+      gateway.script.add(const RetryLater(retryAfter: Duration(hours: 1)));
+      await engine.sync();
+
+      final report = await engine.sync();
+
+      expect(report.outcome, SyncOutcome.retryLater);
+      expect(gateway.sentBatches, hasLength(1));
+    });
+
+    test('Unauthorized reports unauthorized, also while paused', () async {
+      await seed(3);
+      gateway.script.add(const Unauthorized());
+
+      expect((await engine.sync()).outcome, SyncOutcome.unauthorized);
+      expect((await engine.sync()).outcome, SyncOutcome.unauthorized);
+    });
+
+    test(
+      'an unexpected failure reports retryLater and does not throw',
+      () async {
+        await seed(3);
+        gateway.throwOnSend = StateError('boom');
+
+        final report = await engine.sync();
+
+        expect(report.outcome, SyncOutcome.retryLater);
+      },
+    );
+
+    test('a call during a running cycle gets the same report', () async {
+      await seed(3);
+      final gate = Completer<void>();
+      gateway.gate = gate.future;
+
+      final first = engine.sync();
+      final second = engine.sync();
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+
+      expect(identical(first, second), isTrue);
+      expect(identical(await first, await second), isTrue);
+      expect((await first).accepted, 3);
+    });
+  });
+
   test('recover returns old in-flight points to pending', () async {
     await seed(3);
     await queue.takeBatch(limit: 500, batchId: 'old', now: t0);
