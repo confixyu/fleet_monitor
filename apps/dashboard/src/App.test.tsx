@@ -41,6 +41,20 @@ function setup() {
 }
 
 describe("App", () => {
+  it("a session check that fails with 5xx shows the service as unavailable, not the login", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <App createMapAdapter={() => Promise.resolve({ setVehicles: vi.fn(), destroy: vi.fn() })} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/Servicio no disponible/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Correo")).not.toBeInTheDocument();
+  });
+
   it("F1: after login nothing is stored in localStorage or sessionStorage", async () => {
     setup();
     fireEvent.change(await screen.findByLabelText("Correo"), { target: { value: "op@example.com" } });

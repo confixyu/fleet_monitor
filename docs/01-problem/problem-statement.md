@@ -58,7 +58,7 @@ Demostrar, de punta a punta y con carga realista, un sistema que:
 
 ## 6. Restricciones
 
-- **Tecnologías decididas:** Python + FastAPI, React + TypeScript, Flutter, Kafka, PostgreSQL + TimescaleDB + PostGIS, LangGraph, Claude como LLM principal sin acoplarse al proveedor (ADRs).
+- **Tecnologías decididas:** Python + FastAPI, React + TypeScript, Flutter, Kafka, PostgreSQL + TimescaleDB + PostGIS, LangGraph, OpenAI como LLM principal sin acoplarse al proveedor (ADR-019) (ADRs).
 - **Ejecución:** solo local (Docker Compose).
 - **Desarrollo asistido por IA** con Claude Code, auditado y documentado.
 

@@ -6,7 +6,7 @@ const SOURCE_ID = "vehicles";
 const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const OSM_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const INITIAL_CENTER: [number, number] = [-74.08, 4.65]; // Bogota, where the seeded zones and the simulator run
-const INITIAL_ZOOM = 9;
+const INITIAL_ZOOM = 11;
 const OSM_MAX_ZOOM = 19;
 const CIRCLE_RADIUS_PX = 6;
 

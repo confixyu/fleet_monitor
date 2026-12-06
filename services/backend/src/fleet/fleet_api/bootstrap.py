@@ -18,6 +18,7 @@ from starlette.types import ASGIApp
 
 from fleet.fleet_api.application.live_fleet_feed import LiveFleetFeed
 from fleet.fleet_api.application.use_cases.list_open_alerts import ListOpenAlerts
+from fleet.fleet_api.application.use_cases.list_stopped_vehicles import ListStoppedVehicles
 from fleet.fleet_api.application.use_cases.list_vehicles import ListVehicles
 from fleet.fleet_api.application.use_cases.login import Login
 from fleet.fleet_api.infrastructure.argon2_password_hasher import Argon2PasswordHasher
@@ -227,6 +228,7 @@ def _build_dependencies(
         login=Login(operators, Argon2PasswordHasher(), _build_session_issuer(settings)),
         list_vehicles=ListVehicles(reader),
         list_open_alerts=ListOpenAlerts(reader),
+        list_stopped_vehicles=ListStoppedVehicles(reader, clock),
         feed=feed,
         session_verifier=SessionTokenVerifier(
             public_key, settings.jwt_issuer, settings.session_jwt_audience

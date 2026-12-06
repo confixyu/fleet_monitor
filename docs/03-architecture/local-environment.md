@@ -14,7 +14,7 @@
 | `ingestion` | Imagen del backend, `python -m fleet.ingestion` | `0.0.0.0:8001` ⚠️ | `kafka-init` | Clave **pública** de dispositivos, `KAFKA_*`, límites |
 | `processor` | Imagen del backend, `python -m fleet.processor` | — | `kafka-init`, `db-migrate` | Rol `processor_rw`, `KAFKA_*`, umbrales de dominio |
 | `fleet-api` | Imagen del backend, `python -m fleet.fleet_api` | — (vía nginx) | `db-migrate`, `kafka-init` | Rol `fleet_api`, par de claves de **sesión** (la privada solo aquí ⚠️), `ALLOWED_ORIGIN` |
-| `agent` | Imagen del backend, `python -m fleet.agent` | — (vía nginx) | `fleet-api` | Rol `agent_rw`, `LLM_*`, **`ANTHROPIC_API_KEY` (solo aquí)**, clave pública de sesión |
+| `agent` | Imagen del backend, `python -m fleet.agent` | — (vía nginx) | `fleet-api` | `LLM_*`, **`OPENAI_API_KEY` (solo aquí)**, clave pública de sesión; sin base de datos |
 | `dashboard` | nginx + build de la SPA | `127.0.0.1:8080` | `fleet-api`, `agent` | — |
 | `k6` | `grafana/k6` (versión fijada) | — | `ingestion` | Tokens de dispositivo de prueba (perfil `load`) |
 | `verify-load` | Imagen del backend | — | `db` | Rol de solo lectura (perfil `load`) |

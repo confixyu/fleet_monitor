@@ -21,7 +21,7 @@ flowchart TB
     CORE["Plataforma de monitoreo de flota"]
   end
 
-  LLM[["Proveedor LLM<br/>(Claude por defecto)"]]
+  LLM[["Proveedor LLM<br/>(OpenAI por defecto)"]]
   TILES[["Proveedor de teselas<br/>(OpenStreetMap en la demo)"]]
 
   DRV -->|"posición vía app móvil"| CORE

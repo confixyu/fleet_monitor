@@ -1,6 +1,6 @@
 # ADR-008: Usar Claude como LLM principal sin depender del proveedor
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado; el proveedor principal lo reemplaza [ADR-019](ADR-019-openai-como-proveedor-llm-principal.md) (OpenAI). Las reglas de diseño siguen vigentes.
 - **Fecha:** 2026-12-05
 - **Relacionado con:** ADR-007 (LangGraph)
 

@@ -52,6 +52,17 @@ class VehicleView:
 
 
 @dataclass(frozen=True, slots=True)
+class StoppedVehicleView:
+    """A vehicle that has been stopped for a while; no coordinates, the zone says where."""
+
+    vehicle_id: uuid.UUID
+    plate: str
+    stopped_since: datetime
+    stopped_for_minutes: int
+    zone: ZoneView | None
+
+
+@dataclass(frozen=True, slots=True)
 class AlertView:
     id: uuid.UUID
     alert_type: str

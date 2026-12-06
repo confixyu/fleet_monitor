@@ -6,7 +6,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from fleet.fleet_api.domain.values import AlertView, Principal, VehicleView, ZoneView
+from fleet.fleet_api.domain.values import (
+    AlertView,
+    Principal,
+    StoppedVehicleView,
+    VehicleView,
+    ZoneView,
+)
 
 MAX_EMAIL_CHARS = 254  # RFC 5321 limit of a mailbox
 MAX_PASSWORD_CHARS = 256  # bounds the Argon2 input
@@ -34,6 +40,14 @@ class VehicleOut(BaseModel):
     speed_kmh: float | None
     last_seen_at: datetime
     stopped_since: datetime | None
+    zone: ZoneOut | None
+
+
+class StoppedVehicleOut(BaseModel):
+    vehicle_id: uuid.UUID
+    plate: str
+    stopped_since: datetime
+    stopped_for_minutes: int
     zone: ZoneOut | None
 
 
@@ -81,6 +95,16 @@ def vehicle_out(view: VehicleView) -> VehicleOut:
         speed_kmh=view.speed_kmh,
         last_seen_at=view.last_seen_at,
         stopped_since=view.stopped_since,
+        zone=_zone(view.zone),
+    )
+
+
+def stopped_vehicle_out(view: StoppedVehicleView) -> StoppedVehicleOut:
+    return StoppedVehicleOut(
+        vehicle_id=view.vehicle_id,
+        plate=view.plate,
+        stopped_since=view.stopped_since,
+        stopped_for_minutes=view.stopped_for_minutes,
         zone=_zone(view.zone),
     )
 

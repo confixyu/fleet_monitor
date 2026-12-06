@@ -19,6 +19,24 @@
 
 ---
 
+## AUD-015: Proxy con el nombre del servicio resuelto una sola vez al arrancar
+
+- **Fecha / bloque:** 2026-12-05 / change `operational-agent`, nginx del dashboard
+- **Qué generó la IA:** `proxy_pass http://agent:8000` y `proxy_pass http://fleet-api:8000` con el nombre literal del servicio de Compose. Con ese estilo, nginx resuelve la dirección una sola vez, al arrancar. Para que arrancara, añadió además una dependencia `dashboard → agent`.
+- **Problema y escenario de falla:**
+  - Al recrear el contenedor del agente (por ejemplo, para cambiar su configuración), su IP cambió.
+  - nginx siguió enviando `/v1/chat` a la dirección antigua, ahora de otro servicio de la misma red, que respondió `401`.
+  - El agente no recibió la petición y el chat mostró "Tu sesión no permite usar el asistente".
+  - Con otro reparto de direcciones, el tráfico de un servicio con datos de sesión habría llegado a un contenedor ajeno.
+- **Cómo se detectó:** en la verificación en el navegador (tarea 6.2), al no encontrar la petición en los logs del agente y comparar su IP con la que tenía nginx.
+- **Refactor aplicado:**
+  - `resolver 127.0.0.11 valid=10s` (DNS de Docker) y `proxy_pass` con variable (`$agent_upstream`, `$fleet_api_upstream`), así nginx resuelve en cada petición con una caché de 10 s.
+  - Verificado recreando el agente: la petición sigue llegando a él.
+- **Regla añadida a CLAUDE.md:** "(AUD-015) Un proxy hacia un servicio de Compose resuelve el nombre en cada petición (`resolver` + `proxy_pass` con variable), nunca una sola vez al arrancar; se verifica recreando el servicio de destino."
+- **¿Automatizada?:** no; se verifica a mano recreando el servicio de destino en la verificación de cada change que toque nginx.
+
+---
+
 ## AUD-014: Integraciones del navegador y del dispositivo dadas por buenas con pruebas que las simulan
 
 - **Fecha / bloque:** 2026-12-05 / change `operator-dashboard` (mapa del dashboard y nginx) y change `mobile-app` (ubicación y token en Android)

@@ -150,7 +150,7 @@ locals {
   db_secret = [{ name = "POSTGRES_PASSWORD", valueFrom = aws_secretsmanager_secret.db_password.arn }]
   # La clave de fallback solo se inyecta si existe su secreto: ECS no arranca la tarea si un secreto no tiene valor.
   llm_secret = concat(
-    [{ name = "ANTHROPIC_API_KEY", valueFrom = aws_secretsmanager_secret.llm_api_key.arn }],
+    [{ name = "${upper(var.llm_provider)}_API_KEY", valueFrom = aws_secretsmanager_secret.llm_api_key.arn }],
     [for s in aws_secretsmanager_secret.llm_fallback_api_key : { name = "LLM_FALLBACK_API_KEY", valueFrom = s.arn }],
   )
 }

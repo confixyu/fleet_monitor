@@ -5,6 +5,14 @@ import { ApiError, login } from "../../api/client";
 const GENERIC_ERROR = "Credenciales inválidas";
 const RATE_LIMITED = "Demasiados intentos, espera un minuto";
 const NETWORK_ERROR = "No se pudo conectar con el servidor";
+const UNAVAILABLE = "Servicio no disponible, intenta de nuevo en unos segundos";
+
+// Only a 401 means wrong credentials; any other failure is the service, not the operator.
+function loginErrorText(status: number): string {
+  if (status === 401) return GENERIC_ERROR;
+  if (status === 429) return RATE_LIMITED;
+  return UNAVAILABLE;
+}
 
 export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
   const [email, setEmail] = useState("");
@@ -21,7 +29,7 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
       onSuccess();
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.status === 429 ? RATE_LIMITED : GENERIC_ERROR);
+        setError(loginErrorText(err.status));
       } else {
         setError(NETWORK_ERROR);
       }

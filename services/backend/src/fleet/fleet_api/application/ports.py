@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
 from fleet.fleet_api.domain.values import AlertView, OperatorAccount, Principal, VehicleView
@@ -31,12 +32,21 @@ class SessionIssuer(Protocol):
 
 
 class FleetReadRepository(Protocol):
-    async def list_vehicles(self) -> Sequence[VehicleView]:
-        """The current state of every vehicle."""
+    async def list_vehicles(self, plate: str | None = None) -> Sequence[VehicleView]:
+        """The current state of every vehicle, or only the one with this exact plate."""
         ...
 
-    async def list_open_alerts(self, limit: int) -> Sequence[AlertView]:
-        """Open alerts, most recent first."""
+    async def list_open_alerts(
+        self, limit: int, severity: str | None = None
+    ) -> Sequence[AlertView]:
+        """Open alerts, most recent first, optionally of one severity."""
+        ...
+
+    async def list_stopped(
+        self, stopped_before: datetime, zone_type: str | None
+    ) -> Sequence[VehicleView]:
+        """Stopped vehicles whose stop began at or before `stopped_before`, oldest stop first,
+        optionally only those inside a zone of `zone_type`."""
         ...
 
 

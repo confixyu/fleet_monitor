@@ -1,6 +1,6 @@
 # Diseño del agente operativo
 
-> Decisiones en [ADR-007](../02-adr/ADR-007-framework-agente-langgraph.md) (LangGraph) y [ADR-008](../02-adr/ADR-008-llm-claude-independiente-del-proveedor.md) (LLM sin acoplamiento). Seguridad en [SECURITY.md](../04-security/SECURITY.md) (A1–A5). Flujo en [flows.md](../03-architecture/flows.md) (F6, F7).
+> Decisiones en [ADR-007](../02-adr/ADR-007-framework-agente-langgraph.md) (LangGraph) y [ADR-008](../02-adr/ADR-008-llm-claude-independiente-del-proveedor.md) (LLM sin acoplamiento) y [ADR-019](../02-adr/ADR-019-openai-como-proveedor-llm-principal.md) (OpenAI como principal). Seguridad en [SECURITY.md](../04-security/SECURITY.md) (A1–A5). Flujo en [flows.md](../03-architecture/flows.md) (F6, F7).
 
 ## 1. Qué hace y qué no
 
@@ -31,7 +31,7 @@ flowchart LR
 | Tokens de salida | `LLM_MAX_OUTPUT_TOKENS` |
 | Preguntas por operador | 10 por minuto |
 | Longitud del mensaje | 1–1.000 caracteres |
-| Memoria | Últimos 10 turnos de la conversación (checkpointer en el esquema `agent`) |
+| Memoria | Ninguna: cada pregunta es independiente. `conversation_id` solo se devuelve en el primer evento; la memoria persistente quedó fuera del alcance del MVP |
 
 ## 3. Herramientas
 
@@ -69,7 +69,8 @@ flowchart LR
   UC["AnswerFleetQuestion<br/>(application)"] --> RT["AgentRuntime<br/>(puerto)"]
   RT -.-> LG["LangGraphRuntime<br/>(infrastructure/agent_runtime)"]
   LG --> MF["ModelFactory<br/>(infrastructure/llm)"]
-  MF -->|"LLM_PROVIDER=anthropic"| C["Claude"]
+  MF -->|"LLM_PROVIDER=openai"| C["OpenAI"]
+  MF -.->|"LLM_PROVIDER=anthropic"| CL["Anthropic"]
   MF -.->|"LLM_FALLBACK_*"| O["Alternativo"]
   UC --> TL["Herramientas<br/>(application/tools)"] --> FQ["FleetQueryPort"]
 ```

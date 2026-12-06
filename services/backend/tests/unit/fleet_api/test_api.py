@@ -14,6 +14,7 @@ from starlette.types import ASGIApp
 
 from fleet.fleet_api.application.live_fleet_feed import LiveFleetFeed
 from fleet.fleet_api.application.use_cases.list_open_alerts import ListOpenAlerts
+from fleet.fleet_api.application.use_cases.list_stopped_vehicles import ListStoppedVehicles
 from fleet.fleet_api.application.use_cases.list_vehicles import ListVehicles
 from fleet.fleet_api.application.use_cases.login import Login
 from fleet.fleet_api.domain.values import AlertView, VehicleView
@@ -58,10 +59,17 @@ SAME_REQUEST_ID = {"X-Request-ID": "same-request-id"}
 
 
 class ExplodingRead:
-    async def list_vehicles(self) -> Sequence[VehicleView]:
+    async def list_vehicles(self, plate: str | None = None) -> Sequence[VehicleView]:
         raise RuntimeError("secret internal detail at /srv/app/db.py")
 
-    async def list_open_alerts(self, limit: int) -> Sequence[AlertView]:
+    async def list_open_alerts(
+        self, limit: int, severity: str | None = None
+    ) -> Sequence[AlertView]:
+        raise RuntimeError("secret internal detail at /srv/app/db.py")
+
+    async def list_stopped(
+        self, stopped_before: datetime, zone_type: str | None
+    ) -> Sequence[VehicleView]:
         raise RuntimeError("secret internal detail at /srv/app/db.py")
 
 
@@ -108,6 +116,7 @@ class Setup:
                 login=Login(FakeOperators(), self.hasher, EdDsaSessionIssuer(_session_issuer())),
                 list_vehicles=ListVehicles(self.reader),
                 list_open_alerts=ListOpenAlerts(self.reader),
+                list_stopped_vehicles=ListStoppedVehicles(self.reader, self.clock),
                 feed=self.feed,
                 session_verifier=SessionTokenVerifier(public_pem(SESSION_KEY), ISSUER, AUDIENCE),
                 login_limiter=LoginRateLimiter(SystemClock(), MAX_LOGINS, 60.0),
@@ -611,9 +620,9 @@ class ChangingDuringSnapshot(FakeFleetRead):
         super().__init__(vehicles=[vehicle_view(1)])
         self._feed_ref = feed_ref
 
-    async def list_vehicles(self) -> Sequence[VehicleView]:
+    async def list_vehicles(self, plate: str | None = None) -> Sequence[VehicleView]:
         self._feed_ref[0].vehicle_changed(uuid.uuid4(), vehicle_view(9))
-        return await super().list_vehicles()
+        return await super().list_vehicles(plate)
 
 
 async def test_a_change_during_the_snapshot_read_is_delivered_after_it() -> None:

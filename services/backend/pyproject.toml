@@ -24,6 +24,7 @@ dependencies = [
     "langgraph-checkpoint-postgres>=3.2.1,<4",
     "psycopg[binary]>=3.3.9,<4",
     "langchain-anthropic>=1.9.0,<2",
+    "langchain-openai==1.8.7",
 ]
 
 [dependency-groups]
@@ -144,6 +145,7 @@ forbidden_modules = [
     "fastapi", "starlette", "uvicorn", "pydantic", "pydantic_settings",
     "aiokafka", "asyncpg", "psycopg", "psycopg_pool", "sqlalchemy", "alembic", "httpx",
     "jwt", "argon2", "langgraph", "langchain_core", "langchain_anthropic", "anthropic",
+    "langchain_openai", "openai",
 ]
 
 [[tool.importlinter.contracts]]
@@ -166,4 +168,4 @@ source_modules = [
     "fleet.agent.domain", "fleet.agent.application", "fleet.agent.interfaces",
     "fleet.agent.infrastructure.agent_runtime",
 ]
-forbidden_modules = ["anthropic", "langchain_anthropic"]
+forbidden_modules = ["anthropic", "langchain_anthropic", "langchain_openai", "openai"]

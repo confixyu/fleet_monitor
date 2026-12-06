@@ -332,15 +332,68 @@ services:
     stop_grace_period: 30s
     restart: unless-stopped
 
+  agent:
+    build:
+      <<: *backend-build
+      target: service
+    image: fleet-monitor/backend:local
+    command:
+      - uvicorn
+      - fleet.agent.bootstrap:create_production_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --timeout-graceful-shutdown
+      - "5"
+    environment:
+      FLEET_API_URL: http://fleet-api:8000
+      # Same thresholds as the processor, quoted in the prompt glossary.
+      STOP_ALERT_MINUTES: ${STOP_ALERT_MINUTES:-20}
+      OFFLINE_AFTER_MINUTES: ${OFFLINE_AFTER_MINUTES:-5}
+      # Only the public session key: the agent verifies the operator session and forwards it,
+      # it never issues tokens. No database, no device keys.
+      SESSION_JWT_PUBLIC_KEY_PATH: /run/secrets/session_signing_public.pem
+      JWT_ISSUER: ${JWT_ISSUER:-fleet-monitor}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
+      TRUST_FORWARDED_FOR: "true"
+      # Provider and model only by configuration (ADR-008, ADR-019). The LLM key reaches only
+      # this container; an empty key or model leaves the chat degraded, not the service down.
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-20}
+      # 512 output tokens bound the cost per answer (a list of plates fits comfortably).
+      LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-512}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    secrets:
+      - source: session_signing_public
+        target: session_signing_public.pem
+    depends_on:
+      fleet-api:
+        condition: service_healthy
+    healthcheck: *http-health
+    # `edge` reaches fleet-api and the internet (LLM provider); `backend` (db, kafka) is not needed.
+    networks: [edge]
+    <<: *hardened
+    mem_limit: 512m
+    stop_grace_period: 30s
+    restart: unless-stopped
+
   dashboard:
     build:
       context: ../apps/dashboard
     image: fleet-monitor/dashboard:local
     ports:
       - "127.0.0.1:8080:8080"
+    # nginx resolves its upstreams (fleet-api, agent) when it starts.
     depends_on:
       fleet-api:
         condition: service_healthy
+      agent:
+        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 10s

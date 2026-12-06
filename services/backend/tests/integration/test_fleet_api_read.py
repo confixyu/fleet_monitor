@@ -74,9 +74,13 @@ async def pool(database: TestDatabase) -> AsyncIterator[asyncpg.Pool]:
 
 
 def _vehicle(
-    database: TestDatabase, number: int, status: str = "moving", zone: uuid.UUID | None = None
+    database: TestDatabase,
+    number: int,
+    status: str = "moving",
+    zone: uuid.UUID | None = None,
+    stopped_since: datetime | None = None,
 ) -> None:
-    stopped_since = T0 if status == "stopped" else None
+    stopped_since = stopped_since or (T0 if status == "stopped" else None)
     with psycopg.connect(database.conninfo()) as connection:
         connection.execute(
             "INSERT INTO fleet.vehicles (id, plate) VALUES (%s, %s)",
@@ -99,7 +103,9 @@ def _vehicle(
         )
 
 
-def _alert(database: TestDatabase, number: int, status: str = "open") -> None:
+def _alert(
+    database: TestDatabase, number: int, status: str = "open", severity: str = "critical"
+) -> None:
     with psycopg.connect(database.conninfo()) as connection:
         connection.execute(
             "INSERT INTO fleet.stops (id, vehicle_id, zone_id, location, started_at) "  # noqa: S608
@@ -108,10 +114,11 @@ def _alert(database: TestDatabase, number: int, status: str = "open") -> None:
         )
         connection.execute(
             "INSERT INTO fleet.alerts (id, alert_type, severity, vehicle_id, stop_id, zone_id, "
-            "triggered_at, status) VALUES (%s, 'PROLONGED_STOP_IN_CRITICAL_ZONE', 'critical', "
+            "triggered_at, status) VALUES (%s, 'PROLONGED_STOP_IN_CRITICAL_ZONE', %s, "
             "%s, %s, %s, %s, %s)",
             (
                 uuid.UUID(int=10_000 + number),
+                severity,
                 uuid.UUID(int=number),
                 uuid.UUID(int=20_000 + number),
                 ZONE_ID,
@@ -170,6 +177,73 @@ async def test_only_open_alerts_come_back_most_recent_first_and_limited(
     assert alerts[0].zone.name == "North Port"
     assert "ABC004" in alerts[0].message
     assert alerts[0].severity == "critical"
+
+
+DEPOT_ID = uuid.UUID(int=901)
+
+
+def _depot(database: TestDatabase) -> None:
+    with psycopg.connect(database.conninfo()) as connection:
+        connection.execute(
+            "INSERT INTO fleet.zones (id, name, zone_type, area) VALUES (%s, 'Main Depot', "
+            "'depot', ST_GeogFromText('POLYGON((-74.3 4.6, -74.2 4.6, -74.2 4.7, -74.3 4.6))'))",
+            (DEPOT_ID,),
+        )
+
+
+async def test_stopped_vehicles_are_selected_by_minutes_and_zone_type_oldest_first(
+    database: TestDatabase, pool: asyncpg.Pool
+) -> None:
+    _depot(database)
+    _vehicle(database, 1, "stopped", ZONE_ID, stopped_since=T0 - timedelta(minutes=25))
+    _vehicle(database, 2, "stopped", ZONE_ID, stopped_since=T0 - timedelta(minutes=10))
+    _vehicle(database, 3, "stopped", DEPOT_ID, stopped_since=T0 - timedelta(minutes=40))
+    _vehicle(database, 4, "stopped", None, stopped_since=T0 - timedelta(minutes=90))
+    _vehicle(database, 5, "moving", ZONE_ID)
+    repository = PostgresFleetReadRepository(pool, QUERY_TIMEOUT_S)
+    cutoff = T0 - timedelta(minutes=20)
+
+    critical = await repository.list_stopped(cutoff, "critical")
+    anywhere = await repository.list_stopped(cutoff, None)
+    exactly = await repository.list_stopped(T0 - timedelta(minutes=25), "critical")
+
+    assert [v.plate for v in critical] == ["ABC001"]
+    assert critical[0].stopped_since == T0 - timedelta(minutes=25)
+    assert critical[0].zone is not None
+    assert critical[0].zone.zone_type == "critical"
+    assert [v.plate for v in anywhere] == ["ABC004", "ABC003", "ABC001"]
+    assert [v.plate for v in exactly] == ["ABC001"]  # the boundary is inclusive
+
+
+async def test_a_vehicle_is_found_by_exact_plate(
+    database: TestDatabase, pool: asyncpg.Pool
+) -> None:
+    _vehicle(database, 1)
+    _vehicle(database, 2)
+    repository = PostgresFleetReadRepository(pool, QUERY_TIMEOUT_S)
+
+    found = await repository.list_vehicles(plate="ABC002")
+    prefix = await repository.list_vehicles(plate="ABC00")
+    everyone = await repository.list_vehicles()
+
+    assert [v.plate for v in found] == ["ABC002"]
+    assert prefix == []
+    assert len(everyone) == 2
+
+
+async def test_alerts_are_filtered_by_severity(database: TestDatabase, pool: asyncpg.Pool) -> None:
+    for number in (1, 2, 3):
+        _vehicle(database, number)
+    _alert(database, 1, severity="critical")
+    _alert(database, 2, severity="warning")
+    _alert(database, 3, severity="warning", status="resolved")
+    repository = PostgresFleetReadRepository(pool, QUERY_TIMEOUT_S)
+
+    warnings = await repository.list_open_alerts(limit=10, severity="warning")
+    infos = await repository.list_open_alerts(limit=10, severity="info")
+
+    assert [a.plate for a in warnings] == ["ABC002"]
+    assert infos == []
 
 
 async def test_an_enabled_operator_is_found_by_email_and_a_disabled_one_is_not(

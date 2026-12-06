@@ -29,4 +29,15 @@ describe("LoginForm", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Credenciales inválidas");
     expect(onSuccess).not.toHaveBeenCalled();
   });
+
+  it("reports an unavailable service, not bad credentials, on a 5xx", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 502 })));
+    render(<LoginForm onSuccess={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Correo"), { target: { value: "a@b.c" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Servicio no disponible");
+    expect(alert).not.toHaveTextContent("Credenciales inválidas");
+  });
 });

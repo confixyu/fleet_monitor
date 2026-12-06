@@ -1,7 +1,7 @@
 # Fleet Monitor: MVP de monitoreo de flota
 
 ## Qué es
-MVP con telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA (LangGraph + Claude), dashboard reactivo (React + TS, SSE) y app móvil offline-first (Flutter).
+MVP con telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA (LangGraph + OpenAI, proveedor intercambiable), dashboard reactivo (React + TS, SSE) y app móvil offline-first (Flutter).
 **Ejecución SOLO local con Docker Compose.** La nube existe solo como documentación (`docs/03-architecture/cloud.md`).
 
 ## Lee antes de trabajar
@@ -102,6 +102,7 @@ MVP con telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA (
 
 ## Lecciones aprendidas
 Cada hallazgo de `docs/ai-audit/LOG.md` se convierte en una regla aquí.
+- (AUD-015) Un proxy hacia un servicio de Compose resuelve el nombre en cada petición (`resolver` + `proxy_pass` con variable), nunca una sola vez al arrancar; se verifica recreando el servicio de destino.
 - (AUD-014) Lo que una prueba simula con un doble (mapa, WebGL, workers, ubicación, almacenamiento seguro, servicios de terceros) se verifica en el navegador o el dispositivo real con el sistema levantado antes de cerrar el change: consola o logs sin errores, la función visible y una salida de cada estado de error.
 - (AUD-013) Cada invariante del agregado se prueba por todos los caminos que lo modifican (consumo y barrido), no solo por el principal; las reglas de un camino secundario usan los mismos predicados del dominio.
 - (AUD-012) Toda lectura de Kafka cuyo resultado no se procese debe hacerse con las particiones pausadas o devolver la posición con `seek`; cualquier cambio en el bucle del consumidor lleva una prueba de rebalanceo.

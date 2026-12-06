@@ -10,5 +10,5 @@ class ListOpenAlerts:
     def __init__(self, reader: FleetReadRepository) -> None:
         self._reader = reader
 
-    async def execute(self, limit: int) -> Sequence[AlertView]:
-        return await self._reader.list_open_alerts(limit)
+    async def execute(self, limit: int, severity: str | None = None) -> Sequence[AlertView]:
+        return await self._reader.list_open_alerts(limit, severity)

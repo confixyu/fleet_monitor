@@ -9,6 +9,7 @@ from fastapi import Depends, Request
 
 from fleet.fleet_api.application.ports import FeedSubscriptions
 from fleet.fleet_api.application.use_cases.list_open_alerts import ListOpenAlerts
+from fleet.fleet_api.application.use_cases.list_stopped_vehicles import ListStoppedVehicles
 from fleet.fleet_api.application.use_cases.list_vehicles import ListVehicles
 from fleet.fleet_api.application.use_cases.login import Login
 from fleet.fleet_api.domain.values import OperatorId, Principal
@@ -22,6 +23,7 @@ from fleet.shared.security import InvalidSessionToken, VerifiedSession
 logger = logging.getLogger(__name__)
 
 SESSION_COOKIE = "session"
+BEARER_PREFIX = "bearer "  # the scheme is case-insensitive (RFC 9110)
 FORWARDED_FOR_HEADER = "x-forwarded-for"
 UNKNOWN_CLIENT = "unknown"
 
@@ -44,6 +46,7 @@ class FleetApiDependencies:
     login: Login
     list_vehicles: ListVehicles
     list_open_alerts: ListOpenAlerts
+    list_stopped_vehicles: ListStoppedVehicles
     feed: FeedSubscriptions
     session_verifier: SessionVerifier
     login_limiter: LoginLimiter
@@ -72,9 +75,20 @@ def config_of(request: Request) -> HttpConfig:
     return config
 
 
+def _session_token(request: Request) -> str | None:
+    """The session cookie; failing that, `Authorization: Bearer` (service-to-service calls)."""
+    cookie = request.cookies.get(SESSION_COOKIE)
+    if cookie is not None:  # an invalid cookie is not rescued by a header: the cookie wins
+        return cookie
+    header = request.headers.get("authorization", "")
+    if header[: len(BEARER_PREFIX)].lower() == BEARER_PREFIX:
+        return header[len(BEARER_PREFIX) :].strip()
+    return None
+
+
 def authenticate_session(request: Request) -> VerifiedSession:
-    """Verify the session cookie. The reason is logged; the token never is."""
-    token = request.cookies.get(SESSION_COOKIE)
+    """Verify the session (cookie or Bearer). The reason is logged; the token never is."""
+    token = _session_token(request)
     if not token:
         log_event(logger, "auth_failed", level=logging.WARNING, reason="missing_session")
         raise AuthenticationFailed

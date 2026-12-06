@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 
@@ -14,6 +14,8 @@ router = APIRouter(dependencies=[Depends(authenticate_operator)])
 
 @router.get("/v1/alerts")
 async def list_open_alerts(
-    deps: Deps, limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT
+    deps: Deps,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+    severity: Literal["critical", "warning", "info"] | None = None,
 ) -> list[AlertOut]:
-    return [alert_out(a) for a in await deps.list_open_alerts.execute(limit)]
+    return [alert_out(a) for a in await deps.list_open_alerts.execute(limit, severity)]

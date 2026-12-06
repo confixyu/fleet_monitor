@@ -1,6 +1,7 @@
 import type { ConnectionState } from "../../api/types";
 
 const LABELS: Record<ConnectionState, string> = {
+  connecting: "Conectando",
   connected: "Conectado",
   reconnecting: "Reconectando",
   down: "Caído",

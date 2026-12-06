@@ -51,4 +51,4 @@ export interface HeartbeatEvent {
   ts: string;
 }
 
-export type ConnectionState = "connected" | "reconnecting" | "down";
+export type ConnectionState = "connecting" | "connected" | "reconnecting" | "down";

@@ -176,7 +176,7 @@ flowchart TB
     CORE["Plataforma de monitoreo de flota"]
   end
 
-  LLM[["Proveedor LLM<br/>(Claude, intercambiable)"]]
+  LLM[["Proveedor LLM<br/>(OpenAI, intercambiable)"]]
   TILES[["Proveedor de teselas<br/>(OpenStreetMap)"]]
 
   DRV -->|"posición vía app móvil"| CORE
@@ -269,7 +269,7 @@ Cada fila resume un ADR: qué se eligió, frente a qué alternativas y por qué.
 | Base de datos | PostgreSQL + TimescaleDB + PostGIS, con `asyncpg` y migraciones Alembic con SQL explícito | PostgreSQL puro con particionado nativo, InfluxDB, ClickHouse | "Postgres primero": un solo motor para tiempo, espacio y relaciones. TimescaleDB solo en tablas que cumplen 5 criterios; el estado actual va en una tabla normal (sin Redis) | [004](02-adr/ADR-004-persistencia-timescaledb-postgis.md) |
 | Tiempo real | SSE con agregación por segundo | WebSockets, polling | El flujo es servidor → cliente; SSE es HTTP normal, reconecta solo con `Last-Event-ID` y usa la cookie de sesión | [006](02-adr/ADR-006-tiempo-real-sse.md) |
 | Agente | LangGraph, aislado como adaptador | Semantic Kernel, Pydantic AI, bucle propio | Grafo explícito, checkpointer en Postgres, *streaming* y límite de recursión incorporados | [007](02-adr/ADR-007-framework-agente-langgraph.md) |
-| LLM | Claude como principal, independiente del proveedor; *fallback* a un segundo proveedor en la nube | SDK directo en todo el código, gateway de LLM | Modelo por configuración (`LLM_*`) a través de una fábrica; la portabilidad se demuestra con evals | [008](02-adr/ADR-008-llm-claude-independiente-del-proveedor.md) |
+| LLM | OpenAI como principal (ADR-019), independiente del proveedor; Anthropic seleccionable por configuración; *fallback* en Could | SDK directo en todo el código, gateway de LLM | Modelo por configuración (`LLM_*`) a través de una fábrica; la portabilidad se demuestra con evals | [008](02-adr/ADR-008-llm-claude-independiente-del-proveedor.md) |
 | Dashboard | React + TypeScript (Vite), MapLibre GL, TanStack Query, Zustand; nginx en el mismo origen | — | Mapa WebGL para miles de marcadores; tipos generados desde OpenAPI; mismo origen sin CORS | [009](02-adr/ADR-009-dashboard-react.md) |
 | Móvil | Flutter + `drift` (SQLite) + Riverpod | React Native | Una base de código; SQLite tipado con transacciones; `SyncEngine` en Dart puro y testeable | [010](02-adr/ADR-010-app-movil-flutter.md) |
 | Protocolo de ingesta | HTTPS con lotes JSON (gzip) | MQTT, gRPC | Encaja con la sincronización en bloque, atraviesa cualquier red y se prueba fácil con k6 | [011](02-adr/ADR-011-ingesta-https-por-lotes.md) |
@@ -460,12 +460,12 @@ flowchart LR
 
 #### Estrategia de *fallback* del LLM
 
-**En pocas palabras:** si el proveedor principal (Claude) falla, el asistente responde con un segundo proveedor en la nube. Si ese también falla, avisa que no está disponible. El mapa y las alertas nunca dependen de esto.
+**En pocas palabras:** si el proveedor principal (OpenAI) falla, el asistente responde con un segundo proveedor en la nube. Si ese también falla, avisa que no está disponible. El mapa y las alertas nunca dependen de esto.
 
 ```mermaid
 flowchart LR
   Q["Pregunta"] --> P{"¿Proveedor principal<br/>disponible?"}
-  P -->|"Sí"| C["Claude"]
+  P -->|"Sí"| C["OpenAI"]
   C -->|"Responde"| OK["Respuesta"]
   C -->|"Falla"| F{"¿Fallback configurado<br/>y disponible?"}
   P -->|"No (breaker abierto)"| F
@@ -487,7 +487,7 @@ flowchart LR
 **Reglas:**
 
 - **Límite de tiempo:** todo ocurre dentro de los 30 s por pregunta. El *fallback* usa el tiempo que quede.
-- **Breakers independientes:** cada proveedor tiene su propio circuit breaker. Cuando el del principal se recupera (prueba exitosa tras 30 s), las preguntas vuelven solas a Claude.
+- **Breakers independientes:** cada proveedor tiene su propio circuit breaker. Cuando el del principal se recupera (prueba exitosa tras 30 s), las preguntas vuelven solas al proveedor principal.
 - **Mismo comportamiento:** los dos proveedores usan el mismo prompt neutral y las mismas herramientas tipadas. Las evals se ejecutan contra ambos para comprobar que el *fallback* responde bien.
 - **Configuración y secretos:**
   - El *fallback* se configura solo con `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL` y `LLM_FALLBACK_API_KEY`.
@@ -496,7 +496,7 @@ flowchart LR
 - **Visibilidad:** las métricas y los logs del agente llevan el proveedor y el modelo, así se ve cuándo y cuánto se usa el *fallback*. Al *fallback* se le envían los mismos datos mínimos que al principal.
 - **Dependencia:** elegir el proveedor concreto implica añadir su paquete de integración en `infrastructure/llm/`, y eso requiere aprobación (nombre y versión).
 
-Detalle: [agent-design.md](08-agent/agent-design.md) y [ADR-008](02-adr/ADR-008-llm-claude-independiente-del-proveedor.md).
+Detalle: [agent-design.md](08-agent/agent-design.md) y [ADR-008](02-adr/ADR-008-llm-claude-independiente-del-proveedor.md) con [ADR-019](02-adr/ADR-019-openai-como-proveedor-llm-principal.md).
 
 ### 7.8 App móvil offline-first
 

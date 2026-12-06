@@ -1,4 +1,4 @@
-"""Use case: the current state of every vehicle."""
+"""Use case: the current state of every vehicle, or of the one with a given plate."""
 
 from collections.abc import Sequence
 
@@ -10,5 +10,5 @@ class ListVehicles:
     def __init__(self, reader: FleetReadRepository) -> None:
         self._reader = reader
 
-    async def execute(self) -> Sequence[VehicleView]:
-        return await self._reader.list_vehicles()
+    async def execute(self, plate: str | None = None) -> Sequence[VehicleView]:
+        return await self._reader.list_vehicles(plate)

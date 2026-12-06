@@ -79,15 +79,15 @@ variable "db_image" {
 }
 
 variable "llm_provider" {
-  description = "Proveedor del LLM (ADR-008)."
+  description = "Proveedor del LLM: openai o anthropic (ADR-008, ADR-019)."
   type        = string
-  default     = "anthropic"
+  default     = "openai"
 }
 
 variable "llm_model" {
-  description = "ID del modelo del LLM (ADR-008). Verificar el ID vigente."
+  description = "ID del modelo del LLM (ADR-008, ADR-019). Tomar el ID vigente de la documentación del proveedor."
   type        = string
-  default     = "claude-sonnet-5-5"
+  default     = ""
 }
 
 variable "llm_fallback_provider" {

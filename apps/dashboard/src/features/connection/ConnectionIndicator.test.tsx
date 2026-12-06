@@ -5,6 +5,7 @@ import { ConnectionIndicator } from "./ConnectionIndicator";
 
 describe("ConnectionIndicator", () => {
   it.each<[ConnectionState, string]>([
+    ["connecting", "Conectando"],
     ["connected", "Conectado"],
     ["reconnecting", "Reconectando"],
     ["down", "Caído"],

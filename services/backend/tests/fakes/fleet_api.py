@@ -20,7 +20,11 @@ PORT_ZONE = ZoneView(uuid.UUID(int=900), "North Port", "critical")
 
 
 def vehicle_view(
-    number: int, status: str = "moving", seen_at: datetime | None = None
+    number: int,
+    status: str = "moving",
+    seen_at: datetime | None = None,
+    stopped_since: datetime | None = None,
+    zone: ZoneView | None = None,
 ) -> VehicleView:
     return VehicleView(
         vehicle_id=uuid.UUID(int=number),
@@ -30,16 +34,16 @@ def vehicle_view(
         lon=-74.08,
         speed_kmh=30.0,
         last_seen_at=seen_at or datetime(2026, 12, 5, 15, 0, 0, tzinfo=UTC),
-        stopped_since=None,
-        zone=None,
+        stopped_since=stopped_since,
+        zone=zone,
     )
 
 
-def alert_view(number: int) -> AlertView:
+def alert_view(number: int, severity: str = "critical") -> AlertView:
     return AlertView(
         id=uuid.UUID(int=10_000 + number),
         alert_type="PROLONGED_STOP_IN_CRITICAL_ZONE",
-        severity="critical",
+        severity=severity,
         vehicle_id=uuid.UUID(int=number),
         plate=f"ABC{number:03d}",
         zone=PORT_ZONE,
@@ -85,10 +89,29 @@ class FakeFleetRead:
         self.vehicles = list(vehicles)
         self.alerts = list(alerts)
         self.requested_limits: list[int] = []
+        self.queries = 0  # how many reads reached the repository
 
-    async def list_vehicles(self) -> Sequence[VehicleView]:
-        return list(self.vehicles)
+    async def list_vehicles(self, plate: str | None = None) -> Sequence[VehicleView]:
+        self.queries += 1
+        return [v for v in self.vehicles if plate is None or v.plate == plate]
 
-    async def list_open_alerts(self, limit: int) -> Sequence[AlertView]:
+    async def list_open_alerts(
+        self, limit: int, severity: str | None = None
+    ) -> Sequence[AlertView]:
+        self.queries += 1
         self.requested_limits.append(limit)
-        return self.alerts[:limit]
+        return [a for a in self.alerts if severity is None or a.severity == severity][:limit]
+
+    async def list_stopped(
+        self, stopped_before: datetime, zone_type: str | None
+    ) -> Sequence[VehicleView]:
+        self.queries += 1
+        stopped = [
+            v
+            for v in self.vehicles
+            if v.status == "stopped"
+            and v.stopped_since is not None
+            and v.stopped_since <= stopped_before
+            and (zone_type is None or (v.zone is not None and v.zone.zone_type == zone_type))
+        ]
+        return sorted(stopped, key=lambda v: v.stopped_since or stopped_before)  # oldest stop first

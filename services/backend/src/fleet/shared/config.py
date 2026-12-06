@@ -3,7 +3,7 @@
 import os
 from collections.abc import Mapping
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
@@ -230,6 +230,52 @@ class FleetApiSettings(_EnvSettings):
     log_level: str = "INFO"
 
 
+class AgentSettings(_EnvSettings):
+    """Settings of the `agent` process."""
+
+    fleet_api_url: str
+    # The agent only verifies sessions (public key); it never holds the private one.
+    session_jwt_public_key_path: str
+    jwt_issuer: str
+    session_jwt_audience: str = "fleet-dashboard"
+    # Exact origin of the dashboard: the only one accepted for a question.
+    allowed_origin: str
+    # The model comes only from here (RNF-10). An empty model, or an empty key for the chosen
+    # provider, leaves the service up but unable to answer: `/v1/chat` reports
+    # `assistant_unavailable` and `/health` is degraded. Only the chosen provider's key is used.
+    llm_provider: str = "openai"
+    llm_model: str = ""
+    llm_timeout_s: float = 20.0
+    llm_max_output_tokens: int = 1024
+    openai_api_key: SecretStr = SecretStr("")
+    anthropic_api_key: SecretStr = SecretStr("")
+    # Limits of a question (control A3). Steps: model calls. The deadline (30 s) holds the worst
+    # honest case: 3 model calls of ~5 s plus 2 tool rounds of up to 5 s each.
+    agent_max_steps: int = 6
+    agent_deadline_s: float = 30.0
+    agent_tool_timeout_s: float = 5.0
+    agent_questions_per_minute: int = 10
+    agent_question_window_s: float = 60.0
+    # agent -> fleet-api: one attempt may take 3 s; a retry only happens inside the 5 s of the
+    # tool (`agent_tool_timeout_s`), and backs off 0,2 s to 0,5 s with jitter.
+    fleet_api_timeout_s: float = 3.0
+    fleet_api_retry_base_s: float = 0.2
+    fleet_api_retry_max_s: float = 0.5
+    # Circuit breakers (agent -> fleet-api and agent -> LLM): 5 failures in a row open them, one
+    # probe after 30 s. With 3 s timeouts, the worst case before one opens is ~15 s of slow
+    # questions; after that every question degrades in well under a second.
+    breaker_failure_threshold: int = 5
+    breaker_reset_s: float = 30.0
+    # Glossary values of the prompt: the same variables the `processor` uses.
+    stop_alert_minutes: float = 20.0
+    offline_after_minutes: float = 5.0
+    # Questions are tiny (1.000 characters); 1 MB is the project-wide limit (SECURITY.md).
+    max_body_bytes: int = 1_048_576
+    # Shutdown: only the HTTP client has to be closed, which takes milliseconds.
+    shutdown_close_timeout_s: float = 5.0
+    log_level: str = "INFO"
+
+
 def _load[S: _EnvSettings](settings_cls: type[S], environ: Mapping[str, str]) -> S:
     fields = settings_cls.model_fields
     values = {k.lower(): v for k, v in environ.items() if k.lower() in fields}
@@ -258,3 +304,8 @@ def load_processor_settings(environ: Mapping[str, str] | None = None) -> Process
 def load_fleet_api_settings(environ: Mapping[str, str] | None = None) -> FleetApiSettings:
     """Load fleet_api settings from `environ` (defaults to the process environment)."""
     return _load(FleetApiSettings, os.environ if environ is None else environ)
+
+
+def load_agent_settings(environ: Mapping[str, str] | None = None) -> AgentSettings:
+    """Load agent settings from `environ` (defaults to the process environment)."""
+    return _load(AgentSettings, os.environ if environ is None else environ)

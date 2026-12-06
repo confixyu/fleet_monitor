@@ -23,7 +23,7 @@ const parse = <T,>(event: Event): T => JSON.parse((event as MessageEvent<string>
  * consecutive failures the state is "down", but attempts continue.
  */
 export function useFleetStream(): ConnectionState {
-  const [state, setState] = useState<ConnectionState>("reconnecting");
+  const [state, setState] = useState<ConnectionState>("connecting");
 
   useEffect(() => {
     const store = useFleetStore.getState();

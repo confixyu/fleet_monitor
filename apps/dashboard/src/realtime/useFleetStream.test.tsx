@@ -45,9 +45,9 @@ describe("useFleetStream", () => {
     expect(FakeEventSource.last.init).toEqual({ withCredentials: true });
   });
 
-  it("starts reconnecting, then connected on open", () => {
+  it("starts connecting, then connected on open", () => {
     const { result } = renderHook(() => useFleetStream());
-    expect(result.current).toBe("reconnecting");
+    expect(result.current).toBe("connecting");
     act(() => FakeEventSource.last.open());
     expect(result.current).toBe("connected");
   });
@@ -78,7 +78,7 @@ describe("useFleetStream", () => {
   it("recreates a closed source with backoff and goes down after repeated failures", () => {
     const { result } = renderHook(() => useFleetStream());
     for (let i = 0; i < DOWN_AFTER_FAILURES; i += 1) {
-      expect(result.current).toBe("reconnecting");
+      expect(result.current).toBe(i === 0 ? "connecting" : "reconnecting");
       act(() => FakeEventSource.last.failFatal());
       act(() => {
         vi.advanceTimersByTime(RECONNECT_MAX_MS * 2);

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 import type { VehicleView } from "../../api/types";
 import type { CreateMapAdapter, MapAdapter } from "./mapAdapter";
+import { MapLegend } from "./MapLegend";
 
 interface Props {
   vehicles: VehicleView[];
@@ -37,5 +38,10 @@ export function FleetMap({ vehicles, createAdapter }: Props) {
     adapter.current?.setVehicles(vehicles);
   }, [vehicles]);
 
-  return <div ref={container} className="map" data-testid="fleet-map" />;
+  return (
+    <div className="map-wrap">
+      <div ref={container} className="map" data-testid="fleet-map" />
+      <MapLegend />
+    </div>
+  );
 }
