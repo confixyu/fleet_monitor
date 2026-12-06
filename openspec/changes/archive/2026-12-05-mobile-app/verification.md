@@ -37,4 +37,9 @@ Dispositivo semilla `SIM-0500`, token generado con `make device-token` y escrito
 ## Limitaciones
 
 - La hora del último sync correcto vive en memoria: tras reiniciar la app se muestra "sin sincronizar aún" hasta el siguiente envío (deuda DM8).
-- El AAB de release (`fastlane android artifact`) no se generó en esta máquina: falla al quitar los símbolos de depuración de las librerías nativas porque falta `cmdline-tools` del SDK de Android. Los runners de GitHub traen el SDK completo.
+- AAB de release, actualización del 2026-12-05: `flutter build appbundle --flavor prod --release --obfuscate --split-debug-info=build/symbols` **sí genera** `app-prod-release.aab`.
+  - Flutter termina con "failed to strip debug symbols from native libraries" porque su comprobación posterior usa `apkanalyzer`, de `cmdline-tools`, que no está instalado aquí. Es un falso negativo.
+  - Revisado con `llvm-readelf` del NDK: las 12 librerías nativas del AAB (arm64-v8a, armeabi-v7a y x86_64) tienen 0 secciones `.debug_*`.
+  - Los símbolos de Dart quedan separados en `build/symbols/app.android-*.symbols`.
+  - En local se firma con la clave de depuración, porque no hay keystore; en CI el build exige el keystore real (`app-hardening`).
+  - Para que la comprobación de Flutter pase, basta instalar `cmdline-tools`. Los runners de GitHub ya lo traen.
