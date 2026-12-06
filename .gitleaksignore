@@ -1,6 +1,9 @@
-# False positives of generic-api-key: `key: Ed25519PrivateKey` type annotations in tests;
-# the test keys are generated at runtime and never stored (SECURITY.md S1).
+# Known false positives of the generic API key rule, one exact fingerprint each.
+# Four are Ed25519PrivateKey type annotations in backend tests (the test keys are
+# generated at runtime and never stored); the last is the first version of this
+# file, whose comment quoted one of those annotations.
 49d8338c98e2dd3ac68239114a33eaad9951c2ea:services/backend/tests/unit/shared/test_session_tokens.py:generic-api-key:35
 a71b2e67d2982ecf3a532aff1ed3acab9fadd1bc:services/backend/tests/unit/shared/test_security.py:generic-api-key:53
 a71b2e67d2982ecf3a532aff1ed3acab9fadd1bc:services/backend/tests/unit/scripts/test_provision_devices.py:generic-api-key:75
 a71b2e67d2982ecf3a532aff1ed3acab9fadd1bc:services/backend/tests/unit/scripts/test_provision_devices.py:generic-api-key:93
+26a45c45342d1a55cbbc0b988a99794cebc86f15:.gitleaksignore:generic-api-key:1
