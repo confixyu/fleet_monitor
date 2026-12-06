@@ -27,13 +27,13 @@
 | RF-20 | Iniciar sesión como operador | Must | Pruebas de API |
 | RF-21 | Mostrar en un mapa la posición y el estado de cada vehículo, actualizado en vivo por SSE | Must | Escenario manual en la spec del change |
 | RF-22 | Mostrar alertas en tiempo real | Must | Escenario manual en la spec del change |
-| RF-23 | Consultar vehículos, detenidos, alertas, zonas y recorrido de un vehículo por REST | Must | Pruebas de API |
+| RF-23 | Consultar vehículos (por placa), detenidos y alertas abiertas por REST | Must | Pruebas de API |
 | RF-24 | Indicar el estado de la conexión en vivo (conectado, reconectando, caído) | Should | Prueba de componente |
 
 ### Agente
 | ID | Requisito | Prior. | Verificación |
 |---|---|---|---|
-| RF-30 | Responder en lenguaje natural preguntas sobre el estado actual de la flota | Must | Evals |
+| RF-30 | Responder en lenguaje natural preguntas sobre el estado actual de la flota | Must | Evals manuales ([testing-strategy.md §4](../06-testing/testing-strategy.md#4-evals-del-agente)) |
 | RF-31 | Responder "¿Qué vehículos llevan detenidos más de 20 minutos en zonas críticas?" con los vehículos correctos | Must | Eval dorada #1 |
 | RF-32 | Mostrar en el chat qué herramienta usó el agente | Should | Escenario manual en la spec del change |
 | RF-33 | Degradar con un mensaje claro si el LLM o la API de flota no están disponibles | Must | Prueba de caos |
@@ -130,15 +130,15 @@ Escenario: Modo avión durante 10 minutos
 | ID | Atributo | Requisito | Prior. | Verificación |
 |---|---|---|---|---|
 | RNF-01 | Escala | Diseño para 5.000 vehículos (1.000 puntos/s sostenidos, picos de 10x) | Must | Cálculo de capacidad (sección 4) + k6 |
-| RNF-02 | Latencia | p95 de punta a punta (punto recibido → visible en el dashboard) < 3 s con red | Should | Métrica `now() - received_at` en el procesador + escenario manual en la spec |
+| RNF-02 | Latencia | p95 de punta a punta (punto recibido → visible en el dashboard) < 3 s con red | Should | Sin medición en el MVP: la métrica p95 es Could (§5) |
 | RNF-03 | Latencia de ingesta | p95 < 300 ms por lote | Must | Umbral de k6 |
 | RNF-04 | Durabilidad | Cero pérdidas y cero duplicados bajo carga con 10 % duplicados y 5 % errores | Must | `verify-load` |
 | RNF-05 | Tolerancia offline | Hasta 24 h sin red por dispositivo sin perder puntos | Must | Diseño de la cola + prueba del `SyncEngine` |
 | RNF-06 | Disponibilidad parcial | Si cae el agente, el LLM o la API de flota, el resto sigue funcionando | Must | Pruebas de caos |
-| RNF-07 | Retención | 90 días de puntos crudos; agregados de 5 min durante 1 año | Should | Políticas de TimescaleDB |
+| RNF-07 | Retención | 90 días de puntos crudos, comprimidos a los 7 días | Should | Políticas de TimescaleDB |
 | RNF-08 | Seguridad | Controles Must de `SECURITY.md` implementados con su prueba de abuso | Must | Pruebas + `security-ci` |
 | RNF-09 | Mantenibilidad | Clean Architecture verificada automáticamente; dominio sin dependencias de frameworks | Must | `import-linter` en CI |
-| RNF-10 | Portabilidad del LLM | Cambiar de proveedor solo por configuración | Must | Contrato de `import-linter` + evals |
+| RNF-10 | Portabilidad del LLM | Cambiar de proveedor solo por configuración | Must | Contrato de `import-linter` + `ModelFactory` con `openai` y `anthropic` |
 | RNF-11 | Operabilidad | Todo el sistema se levanta con un comando y cada servicio expone `/health` | Must | `make up` |
 
 ## 4. Capacidad (cálculo de referencia)
@@ -162,14 +162,14 @@ La demo local usa cientos de vehículos (escenario k6). La escala de diseño se 
 
 | Prioridad | Qué | Nota |
 |---|---|---|
-| Could | Prometheus y Grafana; exportar trazas OpenTelemetry; evals contra varios proveedores; agregados continuos en la UI; *fallback* del LLM a un segundo proveedor (ADR-008); caos de contenedores (RF-54); `verify-load` como servicio de Compose; ejecutar la CI en GitHub | Recortado el 2026-12-05 a lo que pide la prueba. Solo si sobra tiempo y se pide explícitamente |
+| Could | Prometheus y Grafana; exportar trazas OpenTelemetry; métrica de latencia de punta a punta (RNF-02); evals automatizadas (`make evals`) y contra varios proveedores; consultas REST de detalle de vehículo, recorrido, zonas y resumen de la flota, con las herramientas `fleet_summary` y `get_vehicle_track` del agente; agregado continuo de 5 min retenido 1 año; *fallback* del LLM a un segundo proveedor (ADR-008); caos de contenedores (RF-54); `verify-load` como servicio de Compose; ejecutar la CI en GitHub | Recortado el 2026-12-05 al alcance del MVP. Solo si se pide explícitamente |
 | Won't | Ubicación en segundo plano en el móvil; MQTT; despliegue real en la nube; Schema Registry; editor de geocercas; multi-empresa | Documentado como evolución ([design-doc.md §17](../design-doc.md#17-evolución)) |
 
 Si hay que recortar controles de seguridad Should o Could, el orden es: M6 (SQLCipher) → B11 (token de servicio) → F3 (CSP) → B10 (revocación) → B9 (límites de tasa por dispositivo y por operador; el límite de preguntas del agente es parte de A3, que es Must y no se recorta). Los controles Must nunca se recortan.
 
 ## 6. Orden de entrega
 
-Cada fila es un change de OpenSpec (`/openspec-propose <nombre>`). Alcance recortado el 2026-12-05 a lo que pide la prueba: cada change entrega solo lo necesario, con una ronda de `/review` en la que se corrigen los hallazgos bloqueantes y mayores, y los menores quedan como deuda.
+Cada fila es un change de OpenSpec (`/openspec-propose <nombre>`). Alcance recortado el 2026-12-05 al alcance del MVP: cada change entrega solo lo necesario, con una ronda de `/review` en la que se corrigen los hallazgos bloqueantes y mayores, y los menores quedan como deuda.
 
 | # | Change | Qué entrega | Requisitos | Controles de seguridad | Estado |
 |---|---|---|---|---|---|

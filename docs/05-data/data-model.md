@@ -49,7 +49,9 @@ SELECT add_retention_policy('telemetry.telemetry_points', INTERVAL '90 days');
 - La clave primaria `(vehicle_id, recorded_at)` sirve a la vez para la **deduplicación** (`ON CONFLICT DO NOTHING`) y para la consulta de recorrido por vehículo y rango de tiempo.
 - Consecuencia aceptada: dos lecturas distintas del mismo vehículo con el mismo instante exacto (resolución de microsegundos) se consideran la misma.
 
-### 2.2 `telemetry.vehicle_stats_5m`: agregado continuo
+### 2.2 `telemetry.vehicle_stats_5m`: agregado continuo (evolución, no implementado)
+
+Diseño previsto para estadísticas de 1 año sin recorrer el histórico crudo; ninguna migración lo crea todavía.
 
 ```sql
 CREATE MATERIALIZED VIEW telemetry.vehicle_stats_5m WITH (timescaledb.continuous) AS
@@ -211,7 +213,7 @@ ORDER BY s.stopped_since;
 
 Lee el **modelo de lectura** (`vehicle_state`, como mucho 5.000 filas), nunca la hypertable.
 
-**Recorrido de un vehículo** (`GET /v1/vehicles/{id}/track`): rango acotado (máximo 24 h por consulta) sobre la hypertable, usando la clave primaria y la exclusión de *chunks*.
+**Recorrido de un vehículo** (`GET /v1/vehicles/{id}/track`, evolución): rango acotado (máximo 24 h por consulta) sobre la hypertable, usando la clave primaria y la exclusión de *chunks*.
 
 ## 6. Semillas
 
@@ -219,4 +221,3 @@ Lee el **modelo de lectura** (`vehicle_state`, como mucho 5.000 filas), nunca la
 - Vehículos y dispositivos para los usuarios virtuales de k6 y para el móvil.
 - Un operador (`SEED_OPERATOR_EMAIL` / `SEED_OPERATOR_PASSWORD` desde `.env`).
 - **Escenario de demo:** vehículos "detenidos hace 25 minutos" en zonas críticas, para responder la pregunta principal sin esperar 20 minutos.
-- Un vehículo con alias malicioso (inyección indirecta) para la eval de seguridad del agente.

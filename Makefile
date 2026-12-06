@@ -6,7 +6,7 @@ COMPOSE_DEBUG = $(COMPOSE) -f infra/docker-compose.debug.yml
 BACKEND = services/backend
 DB_SECRETS = db_admin_password processor_rw_password verify_ro_password fleet_api_password
 
-.PHONY: up-debug keys db-secrets device-token load-tokens evals clean iac-check spec-check up down logs ps lint typecheck lint-imports test test-integration check dashboard-test mobile-test load verify-load
+.PHONY: up-debug keys db-secrets device-token load-tokens clean iac-check spec-check up down logs ps lint typecheck lint-imports test test-integration check dashboard-test mobile-test load verify-load
 
 up: db-secrets ; $(COMPOSE) up -d --build --wait
 # Like `up`, plus a Kafka listener for host tools on 127.0.0.1:$KAFKA_PUBLISH_PORT (29092 by default).
@@ -24,7 +24,6 @@ lint-imports: ; cd $(BACKEND) && uv run lint-imports
 test: ; cd $(BACKEND) && uv run pytest -m "not integration"
 test-integration: ; cd $(BACKEND) && uv run pytest -m integration
 check: lint typecheck lint-imports test spec-check
-evals: ; cd $(BACKEND) && uv run pytest -m evals    # evals del agente con el modelo real configurado
 
 dashboard-test: ; cd apps/dashboard && pnpm lint && pnpm typecheck && pnpm test
 mobile-test: ; cd apps/mobile && dart format --set-exit-if-changed . && flutter analyze && flutter test

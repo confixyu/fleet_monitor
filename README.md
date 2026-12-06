@@ -131,7 +131,6 @@ make check             # backend: ruff, mypy --strict, import-linter, pytest, y 
 make test-integration  # pruebas contra Kafka y TimescaleDB reales (testcontainers)
 make dashboard-test    # ESLint, tsc, Vitest
 make mobile-test       # dart format, flutter analyze, flutter test
-make evals             # evals del agente con el modelo real configurado
 ```
 
 ### Apagar

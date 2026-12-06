@@ -106,7 +106,6 @@ addopts = "--strict-markers"
 markers = [
     "unit: fast tests without I/O",
     "integration: real Kafka and TimescaleDB (testcontainers)",
-    "evals: agent evals against the configured real model",
 ]
 
 # ---------------------------------------------------------------------------

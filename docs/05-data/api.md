@@ -51,15 +51,15 @@ Motivos de rechazo por punto (`reason`): `out_of_range`, `future_timestamp`, `to
 
 | Método y ruta | Parámetros | Respuesta `200` |
 |---|---|---|
-| `GET /v1/vehicles` | `status` (`moving`/`stopped`/`offline`), `zone_type`, `plate` (búsqueda exacta) | `[VehicleView]` |
-| `GET /v1/vehicles/{vehicle_id}` | — | `VehicleView` · `404` |
-| `GET /v1/vehicles/stopped` | `min_minutes` (1–1440, obligatorio), `zone_type` (opcional) | `[StoppedVehicleView]` (incluye `stopped_for_minutes` y `zone`) |
-| `GET /v1/vehicles/{vehicle_id}/track` | `from`, `to` (máximo 24 h de rango) | `{"vehicle_id", "points": [{"recorded_at", "lat", "lon", "speed_kmh"}]}` |
-| `GET /v1/alerts` | `status` (por defecto `open`), `limit` (≤ 200) | `[AlertView]` |
-| `GET /v1/zones` | — | `[ZoneView]` con polígono en GeoJSON |
-| `GET /v1/fleet/summary` | — | `{"total", "moving", "stopped", "offline", "open_alerts"}` |
+| `GET /v1/vehicles` | `plate` (opcional, búsqueda exacta, `^[A-Z0-9-]{3,10}$`) | `[VehicleView]` |
+| `GET /v1/vehicles/stopped` | `min_minutes` (1–1440, obligatorio), `zone_type` (`critical`/`restricted`/`depot`, opcional) | `[StoppedVehicleView]` |
+| `GET /v1/alerts` | `limit` (1–200, por defecto 100), `severity` (`critical`/`warning`/`info`, opcional) | `[AlertView]`, solo alertas abiertas |
 
-`VehicleView`: `vehicle_id`, `plate`, `alias`, `status`, `lat`, `lon`, `speed_kmh`, `last_seen_at`, `stopped_since`, `zone` (`{id, name, zone_type}` o `null`).
+- `VehicleView`: `vehicle_id`, `plate`, `status`, `lat`, `lon`, `speed_kmh`, `last_seen_at`, `stopped_since`, `zone` (`{id, name, zone_type}` o `null`).
+- `StoppedVehicleView`: `vehicle_id`, `plate`, `stopped_since`, `stopped_for_minutes`, `zone`.
+- `AlertView`: `id`, `alert_type`, `severity`, `vehicle_id`, `plate`, `zone`, `triggered_at`, `message`.
+
+**Evolución (no implementado en el MVP):** `GET /v1/vehicles/{vehicle_id}`, `GET /v1/vehicles/{vehicle_id}/track` (recorrido, máximo 24 h por consulta), `GET /v1/zones` (polígonos en GeoJSON) y `GET /v1/fleet/summary` (conteo por estado).
 
 Los parámetros se validan con tipos y rangos: un valor fuera de rango responde `422`, nunca llega a la consulta SQL.
 

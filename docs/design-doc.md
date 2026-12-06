@@ -131,7 +131,7 @@ Detalle: [problem-statement.md](01-problem/problem-statement.md).
 |---|---|
 | Recepción de datos | Recibe las posiciones en paquetes de hasta 500, acepta las correctas y avisa cuáles rechazó |
 | Procesamiento | Guarda el historial sin repetidos, sabe si cada vehículo se mueve, está detenido o perdió la señal, detecta en qué zona está y genera una sola alerta por cada detención larga en zona peligrosa |
-| Página del operador | Inicio de sesión, mapa y alertas en vivo, y consultas sobre vehículos, zonas y recorridos |
+| Página del operador | Inicio de sesión, mapa y alertas en vivo, y consultas de vehículos, detenidos y alertas abiertas |
 | Asistente de IA | Responde preguntas en lenguaje natural, muestra qué consulta hizo y avisa con claridad si no puede responder |
 | App del conductor | Registra la posición, la guarda en el teléfono, la envía cuando hay señal, muestra cuántas posiciones faltan por enviar y no pierde nada si la app se cierra |
 
@@ -269,7 +269,7 @@ Cada fila resume un ADR: qué se eligió, frente a qué alternativas y por qué.
 | Base de datos | PostgreSQL + TimescaleDB + PostGIS, con `asyncpg` y migraciones Alembic con SQL explícito | PostgreSQL puro con particionado nativo, InfluxDB, ClickHouse | "Postgres primero": un solo motor para tiempo, espacio y relaciones. TimescaleDB solo en tablas que cumplen 5 criterios; el estado actual va en una tabla normal (sin Redis) | [004](02-adr/ADR-004-persistencia-timescaledb-postgis.md) |
 | Tiempo real | SSE con agregación por segundo | WebSockets, polling | El flujo es servidor → cliente; SSE es HTTP normal, reconecta solo con `Last-Event-ID` y usa la cookie de sesión | [006](02-adr/ADR-006-tiempo-real-sse.md) |
 | Agente | LangGraph, aislado como adaptador | Semantic Kernel, Pydantic AI, bucle propio | Grafo explícito, checkpointer en Postgres, *streaming* y límite de recursión incorporados | [007](02-adr/ADR-007-framework-agente-langgraph.md) |
-| LLM | OpenAI como principal (ADR-019), independiente del proveedor; Anthropic seleccionable por configuración; *fallback* en Could | SDK directo en todo el código, gateway de LLM | Modelo por configuración (`LLM_*`) a través de una fábrica; la portabilidad se demuestra con evals | [008](02-adr/ADR-008-llm-claude-independiente-del-proveedor.md) |
+| LLM | OpenAI como principal (ADR-019), independiente del proveedor; Anthropic seleccionable por configuración; *fallback* en Could | SDK directo en todo el código, gateway de LLM | Modelo por configuración (`LLM_*`) a través de una fábrica (`openai`/`anthropic`); evals con varios proveedores en Could | [008](02-adr/ADR-008-llm-claude-independiente-del-proveedor.md) |
 | Dashboard | React + TypeScript (Vite), MapLibre GL, TanStack Query, Zustand; nginx en el mismo origen | — | Mapa WebGL para miles de marcadores; tipos generados desde OpenAPI; mismo origen sin CORS | [009](02-adr/ADR-009-dashboard-react.md) |
 | Móvil | Flutter + `drift` (SQLite) + Riverpod | React Native | Una base de código; SQLite tipado con transacciones; `SyncEngine` en Dart puro y testeable | [010](02-adr/ADR-010-app-movil-flutter.md) |
 | Protocolo de ingesta | HTTPS con lotes JSON (gzip) | MQTT, gRPC | Encaja con la sincronización en bloque, atraviesa cualquier red y se prueba fácil con k6 | [011](02-adr/ADR-011-ingesta-https-por-lotes.md) |
@@ -451,14 +451,16 @@ flowchart LR
 
 | Aspecto | Diseño |
 |---|---|
-| Herramientas | `find_stopped_vehicles`, `get_vehicle_status`, `list_active_alerts`, `fleet_summary`, `get_vehicle_track`: tipadas, solo lectura, resultados acotados (máx. 50 vehículos) |
+| Herramientas | `find_stopped_vehicles`, `get_vehicle_status`, `list_active_alerts`: tipadas, solo lectura, resultados acotados (máx. 50 vehículos). `fleet_summary` y `get_vehicle_track` quedan como evolución |
 | Acceso a datos | Solo a través de `fleet-api`, con el token del operador. Nunca SQL ni acceso a tablas |
 | Límites | 6 pasos, 30 s en total, 5 s por herramienta (presupuesto que incluye sus reintentos), 10 preguntas/min por operador, mensajes de 1 a 1.000 caracteres |
-| Independencia del proveedor | `AgentRuntime` (puerto) → `LangGraphRuntime` → `ModelFactory` configurada por `LLM_*`; *fallback* por `LLM_FALLBACK_*` |
+| Independencia del proveedor | `AgentRuntime` (puerto) → `LangGraphRuntime` → `ModelFactory` configurada por `LLM_*` (`openai` o `anthropic`); el *fallback* (§7.7, abajo) está diseñado, no implementado |
 | Seguridad | Los resultados de las herramientas son datos no confiables (defensa frente a inyección indirecta); no revela su configuración ni su prompt |
 | Degradación | Con el breaker del LLM abierto, `assistant_unavailable` en < 1 s; con `fleet-api` caída, "datos no disponibles", sin inventar |
 
 #### Estrategia de *fallback* del LLM
+
+> **Estado:** diseñado, no implementado en el MVP. Hoy, si el proveedor falla o su circuito está abierto, el asistente responde `assistant_unavailable` y el mapa y las alertas siguen funcionando. Las variables `LLM_FALLBACK_*` no se leen todavía.
 
 **En pocas palabras:** si el proveedor principal (OpenAI) falla, el asistente responde con un segundo proveedor en la nube. Si ese también falla, avisa que no está disponible. El mapa y las alertas nunca dependen de esto.
 
@@ -528,7 +530,7 @@ Detalle: [offline-first.md](07-mobile/offline-first.md).
 
 | Esquema | Contenido | Escribe | Lee |
 |---|---|---|---|
-| `telemetry` | Histórico de puntos (hypertable) y agregados continuos | `processor_rw` | `fleet_api`, `verify_ro` |
+| `telemetry` | Histórico de puntos (hypertable) | `processor_rw` | `fleet_api`, `verify_ro` |
 | `fleet` | Vehículos, dispositivos, zonas, estado actual, detenciones, alertas | `processor_rw` | `fleet_api`, `verify_ro` |
 | `auth` | Operadores | Migraciones y semillas | `fleet_api` |
 | `agent` | Checkpoints de LangGraph | `agent_rw` | `agent_rw` |
@@ -619,7 +621,7 @@ Una tabla es hypertable solo si cumple los 5 criterios del ADR-004: sus filas ti
 | Intervalo de *chunk* | 6 h | El *chunk* activo (~2,5 GB más índices) cabe en el ~25 % de 16 GB de RAM |
 | Compresión | A los 7 días, `segmentby vehicle_id` | Mayor que la ventana offline de 24 h: los datos tardíos caen en *chunks* sin comprimir |
 | Retención | 90 días por política (nunca `DELETE`) | Minimización de datos personales |
-| Agregado continuo | `vehicle_stats_5m`, retenido 1 año | Estadísticas sin recorrer el histórico crudo |
+| Agregado continuo | `vehicle_stats_5m`, retenido 1 año (evolución, no implementado) | Estadísticas sin recorrer el histórico crudo |
 
 ### 8.4 Consultas clave
 
@@ -646,7 +648,7 @@ Detalle: [data-model.md](05-data/data-model.md).
 |---|---|---|---|
 | `ingestion` | `POST /v1/telemetry/batches` | JWT de dispositivo (`aud=fleet-ingestion`) | Máx. 500 puntos y 1 MB (también tras descomprimir); `202` con aceptados y rechazados; `503` + `Retry-After` si Kafka no está disponible |
 | `fleet-api` | `POST /v1/auth/login`, `/logout`, `GET /me` | — / cookie | Argon2id; cookie `HttpOnly`, `Secure`, `SameSite=Strict` |
-| `fleet-api` | `GET /v1/vehicles`, `/vehicles/stopped`, `/vehicles/{id}`, `/vehicles/{id}/track`, `/alerts`, `/zones`, `/fleet/summary` | Cookie de sesión | Parámetros validados por tipo y rango (`422`) |
+| `fleet-api` | `GET /v1/vehicles`, `/vehicles/stopped`, `/alerts` | Cookie de sesión | Parámetros validados por tipo y rango (`422`) |
 | `fleet-api` | `GET /v1/stream` (SSE) | Cookie de sesión | `snapshot`, `vehicles.updated`, `alert.created`, `heartbeat` |
 | `agent` | `POST /v1/chat` (respuesta SSE) | Cookie de sesión + `Origin` | Eventos `tool_call`, `token`, `done`, `error` |
 | Todos | `GET /health` | — | Sin datos internos |
@@ -693,7 +695,7 @@ Cada control **Must** tiene su caso de abuso como prueba. Detalle: [SECURITY.md]
 | `processor` caído | El mapa deja de actualizarse | Ingesta (Kafka acumula) |
 | Base de datos caída | Procesador en pausa | Ingesta (Kafka acumula); se reanuda sin pérdidas |
 | `fleet-api` caída | Mapa sin actualizaciones; breaker del agente abierto | Ingesta y procesamiento |
-| LLM caído | El chat muestra "asistente no disponible" (o usa el *fallback*) | Todo lo demás |
+| LLM caído | El chat muestra "asistente no disponible" | Todo lo demás |
 
 Detalle: [resilience.md](03-architecture/resilience.md).
 
