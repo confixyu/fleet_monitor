@@ -124,7 +124,7 @@ Dos workflows de GitHub Actions y Fastlane ([docs/07-mobile/mobile-cicd.md](docs
 
 - [`mobile-ci`](.github/workflows/mobile-ci.yml): en cada push a `main` o pull request que toca `apps/mobile/` o `contracts/` (o manualmente), ejecuta `make mobile-test` y compila el APK del flavor `dev`.
 - [`mobile-release`](.github/workflows/mobile-release.yml): con una etiqueta `mobile-v*` o manualmente (`workflow_dispatch`), y detrás de la aprobación del entorno `mobile-release`, ejecuta Fastlane. Los *lanes* son `android beta` (AAB `prod` firmado y ofuscado, subido a la pista interna de Google Play) y `android artifact` (el mismo AAB, como artefacto de la CI). iOS queda fuera del alcance.
-- La ejecución real de estos workflows en GitHub no se ha observado; en local se verificó la sintaxis (`actionlint`), la lista de *lanes* y la compilación del APK `dev`.
+- Verificado en GitHub: `mobile-ci` pasa en `main`, y `mobile-release` (aprobado en el entorno, con un keystore de demostración) genera el AAB `prod` firmado (53,6 MB) y los símbolos como artefactos. Detalle en [mobile-cicd.md §7](docs/07-mobile/mobile-cicd.md#7-publicación-en-las-tiendas).
 
 ### Calidad
 
