@@ -43,3 +43,6 @@ Dispositivo semilla `SIM-0500`, token generado con `make device-token` y escrito
   - Los símbolos de Dart quedan separados en `build/symbols/app.android-*.symbols`.
   - En local se firma con la clave de depuración, porque no hay keystore; en CI el build exige el keystore real (`app-hardening`).
   - Para que la comprobación de Flutter pase, basta instalar `cmdline-tools`. Los runners de GitHub ya lo traen.
+  - Después de instalar `cmdline-tools;latest` (la licencia `android-sdk-license` ya estaba aceptada), `flutter doctor` muestra la cadena de Android en verde.
+  - `flutter build appbundle` termina limpio: "✓ Built app-prod-release.aab (53.9MB)", sin el aviso.
+  - La lane `bundle exec fastlane android artifact`, con `PROD_INGESTION_URL` HTTPS, termina con "fastlane.tools finished successfully".
