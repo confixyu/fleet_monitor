@@ -1,5 +1,7 @@
 # Fleet Monitor: MVP de monitoreo de flota con IA
 
+[![backend-ci](https://github.com/confixyu/fleet_monitor/actions/workflows/backend-ci.yml/badge.svg?branch=main)](https://github.com/confixyu/fleet_monitor/actions/workflows/backend-ci.yml) [![dashboard-ci](https://github.com/confixyu/fleet_monitor/actions/workflows/dashboard-ci.yml/badge.svg?branch=main)](https://github.com/confixyu/fleet_monitor/actions/workflows/dashboard-ci.yml) [![mobile-ci](https://github.com/confixyu/fleet_monitor/actions/workflows/mobile-ci.yml/badge.svg?branch=main)](https://github.com/confixyu/fleet_monitor/actions/workflows/mobile-ci.yml) [![infra-ci](https://github.com/confixyu/fleet_monitor/actions/workflows/infra-ci.yml/badge.svg?branch=main)](https://github.com/confixyu/fleet_monitor/actions/workflows/infra-ci.yml) [![security-ci](https://github.com/confixyu/fleet_monitor/actions/workflows/security-ci.yml/badge.svg?branch=main)](https://github.com/confixyu/fleet_monitor/actions/workflows/security-ci.yml)
+
 Pipeline de telemetría de alta concurrencia (Kafka → TimescaleDB), agente de IA para consultas en lenguaje natural, dashboard en tiempo real (SSE) y app móvil offline-first, construidos **orquestando la IA** bajo Clean Architecture, DDD y SOLID.
 
 ## Contenido
@@ -120,7 +122,7 @@ En la app, "Configurar dispositivo" permite pegar el token. La app captura posic
 
 Dos workflows de GitHub Actions y Fastlane ([docs/07-mobile/mobile-cicd.md](docs/07-mobile/mobile-cicd.md)):
 
-- [`mobile-ci`](.github/workflows/mobile-ci.yml): en cada pull request que toca `apps/mobile/` o `contracts/`, ejecuta `make mobile-test` y compila el APK del flavor `dev`.
+- [`mobile-ci`](.github/workflows/mobile-ci.yml): en cada push a `main` o pull request que toca `apps/mobile/` o `contracts/` (o manualmente), ejecuta `make mobile-test` y compila el APK del flavor `dev`.
 - [`mobile-release`](.github/workflows/mobile-release.yml): con una etiqueta `mobile-v*` o manualmente (`workflow_dispatch`), y detrás de la aprobación del entorno `mobile-release`, ejecuta Fastlane. Los *lanes* son `android beta` (AAB `prod` firmado y ofuscado, subido a la pista interna de Google Play) y `android artifact` (el mismo AAB, como artefacto de la CI). iOS queda fuera del alcance.
 - La ejecución real de estos workflows en GitHub no se ha observado; en local se verificó la sintaxis (`actionlint`), la lista de *lanes* y la compilación del APK `dev`.
 

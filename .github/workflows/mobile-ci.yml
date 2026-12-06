@@ -1,6 +1,13 @@
 name: mobile-ci
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/mobile/**"
+      - "contracts/**"
+      - "Makefile"
+      - ".github/workflows/mobile-ci.yml"
   pull_request:
     paths:
       - "apps/mobile/**"
