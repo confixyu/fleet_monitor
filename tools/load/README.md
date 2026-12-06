@@ -10,6 +10,16 @@ file the seeds load; `k6` mounts it read-only at `/seeds/zones.json`), below 1 k
 8.5 m of its spot. The processor then marks it `stopped`, and after `STOP_ALERT_MINUTES` raises
 one `PROLONGED_STOP_IN_CRITICAL_ZONE` alert per stop.
 
+Every iteration of a vehicle sends one of three kinds of request (the first one is always valid):
+
+- **valid** (about 85 %): a fresh batch; must answer `202`.
+- **duplicate** (`DUPLICATE_SHARE`): the last valid batch of the vehicle again, byte for byte (same
+  `event_id`s and `Idempotency-Key`); must answer `202` and adds no point to `points_accepted`.
+- **error** (`ERROR_SHARE`): one invalid request picked at random from a catalog, each with its
+  expected status: broken JSON (`400`), latitude 91, missing `recorded_at`, future timestamps,
+  501 points and `vehicle_id` in the body (`422`), token with a tampered signature and no token
+  (`401`). Controls B1 and B2 of `docs/04-security/SECURITY.md`.
+
 ## Run
 
 ```sh
@@ -26,38 +36,44 @@ make load          # runs k6 in the `load` profile; exit code != 0 if a threshol
 | `POINTS_PER_BATCH` | 2 | Points per batch (1 to 500) |
 | `DURATION` | 5m | Length of the run |
 | `STOPPED_SHARE` | 0.1 | Fraction of the vehicles (0 to 1) that park inside a critical zone |
+| `DUPLICATE_SHARE` | 0.1 | Fraction of the iterations that resend the last valid batch |
+| `ERROR_SHARE` | 0.05 | Fraction of the iterations that send an invalid request (`DUPLICATE_SHARE + ERROR_SHARE` at most 1) |
 
 Example: `make load VUS=50 DURATION=1m INTERVAL_S=5`. Default sizing: about 20 requests/s and
 40 points/s (design decision 12).
 
-Thresholds: p95 of `http_req_duration{expected_response:true}` below 300 ms and
-`http_req_failed` below 1 %. The summary goes to `tools/load/results/summary.json`
-(git-ignored); `points_accepted` is the number of points the ingestion accepted.
+Thresholds, per kind of request (`kind` tag):
+
+| Threshold | Limit |
+|---|---|
+| `http_req_duration{kind:valid}` p95 | below 300 ms (RNF-03) |
+| `http_req_failed{kind:valid}` | below 1 % |
+| `http_req_failed{kind:duplicate}` | 0 (all answer `202`) |
+| `http_req_failed{kind:error}` | 0 (all get their expected `4xx`) |
+| `server_errors` (any `5xx`) | 0 |
+
+The summary goes to `tools/load/results/summary.json` (git-ignored). `points_accepted` is the
+number of unique points the ingestion accepted from valid batches (duplicates and errors add
+none); `requests_valid`, `requests_duplicate`, `requests_error` and `server_errors` count the
+requests. Do not run the mobile app or other producers during a run: their points would fall in
+the same time window.
 
 ## Verify that the data arrived
 
-1. Wait until the processor has drained the topic (the lag column must be 0):
+```sh
+make verify-load   # after make load; exit code 1 if anything does not add up
+```
 
-   ```sh
-   docker compose -f infra/docker-compose.yml exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
-     --bootstrap-server localhost:9092 --describe --group processor
-   ```
+`tools/load/verify.py` (standard library only) waits up to 120 s for the lag of the `processor`
+group to reach 0, then queries the database with the read-only role `verify_ro`. It reads the
+password from `secrets/verify_ro_password` and hands it to `psql` through the environment, never
+on a command line. It prints a table and fails if:
 
-2. Count the points of the run (`started_at` comes from `summary.json`) and look for duplicates,
-   with the read-only role:
-
-   ```sh
-   STARTED_AT=$(python3 -c "import json; print(json.load(open('tools/load/results/summary.json'))['started_at'])")
-   docker compose -f infra/docker-compose.yml exec -e PGPASSWORD="$(cat secrets/verify_ro_password)" db \
-     psql -h 127.0.0.1 -U verify_ro -d fleet -c "
-       SELECT count(*)                                   AS points,
-              count(*) - count(DISTINCT (vehicle_id, recorded_at)) AS duplicates
-       FROM telemetry.telemetry_points
-       WHERE received_at >= '$STARTED_AT'"
-   ```
-
-`points` must equal `points_accepted` from the summary and `duplicates` must be 0 (the primary
-key `(vehicle_id, recorded_at)` makes duplicates impossible; the query proves it).
+- the rows of `telemetry.telemetry_points` since `started_at` differ from `points_accepted`
+  (a loss or a duplicate);
+- a stop has more than one alert;
+- k6 reported any `5xx`;
+- the lag does not reach 0 (the lag left is shown).
 
 ## Verify stopped vehicles and alerts
 

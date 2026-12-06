@@ -362,6 +362,8 @@ services:
       TOKENS_FILE: /run/secrets/k6_device_tokens
       ZONES_FILE: /seeds/zones.json
       STOPPED_SHARE: ${STOPPED_SHARE:-0.1}
+      DUPLICATE_SHARE: ${DUPLICATE_SHARE:-0.1}
+      ERROR_SHARE: ${ERROR_SHARE:-0.05}
       SEED_VEHICLES: ${SEED_VEHICLES:-500}
       VUS: ${VUS:-200}
       INTERVAL_S: ${INTERVAL_S:-10}

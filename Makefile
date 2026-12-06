@@ -67,6 +67,5 @@ iac-check: ; cd infra/terraform && terraform fmt -check -recursive && terraform 
 load:
 	mkdir -p tools/load/results && chmod a+w tools/load/results
 	$(COMPOSE) --profile load run --rm -T k6
-# El servicio verify-load no existe todavía: lo crea el change load-and-chaos. Falla a propósito.
-verify-load:
-	@echo "pendiente: change load-and-chaos (el servicio verify-load aún no existe)" >&2; exit 1
+# Compara la última corrida (tools/load/results/summary.json) con la base de datos con el rol verify_ro
+verify-load: ; python3 tools/load/verify.py

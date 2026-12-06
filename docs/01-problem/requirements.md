@@ -175,10 +175,10 @@ Cada fila es un change de OpenSpec (`/openspec-propose <nombre>`). Alcance recor
 |---|---|---|---|---|---|
 | 1 | `walking-skeleton` | Compose, migración inicial, aprovisionamiento, k6 básico, ingesta → Kafka → *processor* → hypertable y `backend-ci` | RF-01–RF-04, RF-52; RNF-03, RNF-07, RNF-09, RNF-11 | B1–B6, D1–D5, I1, I3, I4 | ✅ Archivado |
 | 2 | `fleet-tracking-domain` | Estado, zonas, detenciones, alertas, datos tardíos, DLQ, *sweeper* y outbox | RF-05–RF-11 | D2, D5 | ✅ Archivado |
-| 3 | `operator-dashboard` | Login simple de operador (operador semilla y cookie), API de lectura mínima (vehículos y alertas), SSE autenticado y dashboard con mapa y alertas en vivo | RF-20, RF-21, RF-22, RF-23 (vehículos y alertas), RF-24; RNF-02 | B7, B8, F1, F2, F4 | Pendiente |
+| 3 | `operator-dashboard` | Login simple de operador (operador semilla y cookie), API de lectura mínima (vehículos y alertas), SSE autenticado y dashboard con mapa y alertas en vivo | RF-20, RF-21, RF-22, RF-23 (vehículos y alertas), RF-24; RNF-02 | B7, B8, F1, F2, F4 | ✅ Archivado |
 | 4 | `operational-agent` | Consultas REST que necesita el agente, agente LangGraph con herramientas de solo lectura (las Must), dos circuit breakers (agente → API y agente → LLM) y chat en el dashboard | RF-23 (detenidos), RF-30–RF-33; RNF-06, RNF-10 | A1–A5 | Pendiente |
-| 5 | `load-and-chaos` | k6 con cientos de vehículos, 10 % de duplicados y 5 % de errores, y la verificación SQL de pérdidas y duplicados | RF-50, RF-51; RNF-03, RNF-04 | Tokens inválidos y BOLA en el escenario de errores (B1, B2) | Pendiente |
-| 6 | `mobile-app` | App Flutter offline-first (cola SQLite, sincronización en bloque, contador de pendientes) y archivos de CI/CD (GitHub Actions + Fastlane) | RF-40–RF-44, RF-55; RNF-05 | M1–M5; S2, S3 y S5 en los workflows móviles | Pendiente |
+| 5 | `load-and-chaos` | k6 con cientos de vehículos, 10 % de duplicados y 5 % de errores, y la verificación SQL de pérdidas y duplicados | RF-50, RF-51; RNF-03, RNF-04 | Tokens inválidos y BOLA en el escenario de errores (B1, B2) | ✅ Archivado |
+| 6 | `mobile-app` | App Flutter offline-first (cola SQLite, sincronización en bloque, contador de pendientes) y archivos de CI/CD (GitHub Actions + Fastlane) | RF-40–RF-44, RF-55; RNF-05 | M1–M5; S2, S3 y S5 en los workflows móviles | ✅ Archivado |
 | 7 | `readme-and-audit` | README con ejecución e IaC, y auditoría de IA actualizada | RF-60–RF-62; RNF-08 | Revisión final de los controles Must | Pendiente |
 
 B1, B5, B6 y RNF-11 (`/health`) aplican a cada servicio nuevo: los changes 3 y 4 los repiten para `fleet-api` y `agent`.
