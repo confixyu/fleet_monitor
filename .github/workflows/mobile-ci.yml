@@ -7,6 +7,7 @@ on:
       - "contracts/**"
       - "Makefile"
       - ".github/workflows/mobile-ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read

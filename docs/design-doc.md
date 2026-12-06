@@ -729,7 +729,7 @@ Detalle: [observability.md](09-operations/observability.md).
 | `backend-ci` | `ruff`, `mypy --strict`, `import-linter`, pruebas y evals |
 | `dashboard-ci` | ESLint, `tsc`, Vitest y build |
 | `mobile-ci` | `dart format`, `flutter analyze` y `flutter test` |
-| `contracts-ci` | Esquemas, ejemplos y `asyncapi.yaml` |
+| (contratos) | Pruebas de contrato dentro de `backend-ci` y `mobile-ci` |
 | `infra-ci` | `terraform fmt`, `validate`, `tflint` y `checkov` |
 | `security-ci` | `gitleaks` y `trivy` |
 

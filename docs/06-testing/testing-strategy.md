@@ -79,13 +79,13 @@ Diseño en [ADR-016](../02-adr/ADR-016-carga-y-caos-k6.md).
 | Workflow | Disparador (por rutas) | Pasos obligatorios |
 |---|---|---|
 | `backend-ci` | `services/backend/**`, `contracts/**` | `ruff` (incluye reglas `S`), `mypy --strict`, `lint-imports`, pytest unitarias + contrato, pytest integración (testcontainers), evals con LLM falso |
-| `dashboard-ci` | `apps/dashboard/**` | ESLint (`react/no-danger`), `tsc --noEmit`, Vitest, build |
-| `mobile-ci` | `apps/mobile/**`, `contracts/**` | `dart format --set-exit-if-changed`, `flutter analyze`, `flutter test`, build de `dev` |
-| `contracts-ci` | `contracts/**` | Validación de esquemas y ejemplos, validación de `asyncapi.yaml` |
+| `dashboard-ci` | `apps/dashboard/**`; o manual | ESLint (`react/no-danger`), `tsc --noEmit`, Vitest, build |
+| `mobile-ci` | PR en `apps/mobile/**`, `contracts/**`; o manual | `dart format --set-exit-if-changed`, `flutter analyze`, `flutter test`, build de `dev` |
+| (contratos) | `contracts/**` | Sin workflow propio: las pruebas de contrato corren en `backend-ci` (`tests/contract`) y en `mobile-ci` |
 | `infra-ci` | `infra/terraform/**` | `terraform fmt`, `validate`, `tflint`, `checkov` |
 | `security-ci` | Todo PR + semanal | `gitleaks`, `trivy` (dependencias, secretos, Dockerfiles) |
 
-La carga (k6) no corre en CI: requiere el sistema completo y una máquina estable. Se ejecuta localmente y sus resultados (resumen de k6 + salida de `verify-load`) se guardan en `docs/09-operations/results/` como evidencia.
+La carga (k6) no corre en CI: requiere el sistema completo y una máquina estable. Se ejecuta localmente y sus resultados (resumen de k6 + salida de `verify-load`) quedan como evidencia en el `verification.md` del change archivado `load-and-chaos`.
 
 ## 7. Definition of Done de una tarea
 

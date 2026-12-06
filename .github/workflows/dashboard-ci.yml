@@ -1,0 +1,51 @@
+name: dashboard-ci
+
+on:
+  push:
+    paths:
+      - "apps/dashboard/**"
+      - "Makefile"
+      - ".github/workflows/dashboard-ci.yml"
+  pull_request:
+    paths:
+      - "apps/dashboard/**"
+      - "Makefile"
+      - ".github/workflows/dashboard-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same ref makes the running checks obsolete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same versions as apps/dashboard/Dockerfile (NODE_IMAGE, PNPM_VERSION).
+  NODE_VERSION: "24.22.2"
+  PNPM_VERSION: "12.26.0"
+
+jobs:
+  check:
+    name: lint, typecheck, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts "pnpm@${PNPM_VERSION}"
+      - name: Install dependencies
+        working-directory: apps/dashboard
+        run: pnpm install --frozen-lockfile
+      # ESLint, tsc and Vitest, as in local development.
+      - name: make dashboard-test
+        run: make dashboard-test
+      - name: Build
+        working-directory: apps/dashboard
+        run: pnpm build

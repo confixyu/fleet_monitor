@@ -15,19 +15,22 @@ jobs:
     name: Secretos en el historial (gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: gitleaks
         run: |
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 \
-            detect --source /repo --redact --exit-code 1
+            detect --source /repo --gitleaks-ignore-path /repo --redact --exit-code 1
 
   dependencies:
     name: Vulnerabilidades y configuración (trivy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: trivy (dependencias Python, npm, Dart, Dockerfiles y compose)
         # Terraform lo valida checkov en infra-ci; se excluye aquí para no duplicar reglas
         run: |
