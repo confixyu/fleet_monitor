@@ -9,19 +9,19 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  drift: 2.35.4
+  drift: 2.36.0
   drift_flutter: 0.3.1
   flutter_riverpod: 3.5.0
-  geolocator: 14.1.2
+  geolocator: 14.2.0
   flutter_secure_storage: 11.2.0
-  http: 1.6.0
-  uuid: 4.6.0
+  http: 1.7.0
+  uuid: 4.7.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  drift_dev: 2.35.3
-  build_runner: 2.17.1
+  drift_dev: 2.36.0
+  build_runner: 2.17.2
   flutter_lints: 6.0.0
 
 flutter:
